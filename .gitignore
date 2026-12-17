@@ -1,0 +1,23 @@
+# Local configuration and secrets
+.env
+
+# Virtual environment
+.venv/
+
+# Python bytecode and tool caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Test coverage output
+.coverage
+htmlcov/
+
+# Logs
+*.log
+
+# Editor settings
+.vscode/
+.idea/

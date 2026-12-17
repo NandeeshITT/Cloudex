@@ -1,0 +1,17 @@
+# Web framework and server
+fastapi==0.168.1
+uvicorn[standard]==0.58.0
+
+# Settings loaded from environment variables / .env
+pydantic-settings==2.16.4
+
+# Database: ORM, PostgreSQL driver, migrations
+sqlalchemy==2.1.10
+psycopg[binary]==3.3.10
+alembic==1.20.1
+
+# HTTP client (console client, and FastAPI's TestClient)
+httpx2==2.18.1
+
+# Tests
+pytest==9.2.0
