@@ -50,6 +50,13 @@ Prerequisites: Python 3.14 and PostgreSQL running locally.
 
 3. Copy `.env.example` to `.env` and set your database password.
 
+4. Create the tables in both databases:
+
+   ```bash
+   alembic upgrade head
+   alembic -x db=test upgrade head
+   ```
+
 ## Run
 
 ```bash
