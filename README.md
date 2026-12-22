@@ -23,6 +23,8 @@ app/
   repositories/  database access behind interfaces
   adapters/      payment gateway, clock
   db/            SQLAlchemy models and session
+migrations/      Alembic migrations
+scripts/         sample data
 tests/
   unit/          pure logic, no database
   integration/   API and real PostgreSQL
@@ -48,7 +50,7 @@ Prerequisites: Python 3.14 and PostgreSQL running locally.
    pip install -r requirements.txt
    ```
 
-3. Copy `.env.example` to `.env` and set your database password.
+3. Copy `.env.example` to `.env`, set your database password and generate a `JWT_SECRET`.
 
 4. Create the tables in both databases:
 
@@ -56,6 +58,14 @@ Prerequisites: Python 3.14 and PostgreSQL running locally.
    alembic upgrade head
    alembic -x db=test upgrade head
    ```
+
+5. Add sample data (safe to run more than once):
+
+   ```bash
+   python -m scripts.seed
+   ```
+
+   Sample logins, all with the password `Password123`: `admin@example.com`, `north@example.com` (partner), `ravi@example.com` (customer).
 
 ## Run
 
