@@ -9,6 +9,7 @@ from sqlalchemy import (
     BigInteger,
     CheckConstraint,
     ForeignKey,
+    Identity,
     Index,
     UniqueConstraint,
     false,
@@ -18,7 +19,13 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.domain.enums import OrderStatus, PaymentEventStatus, PaymentMode, Role
+from app.domain.enums import (
+    DocumentType,
+    OrderStatus,
+    PaymentEventStatus,
+    PaymentMode,
+    Role,
+)
 
 # Column types used by many tables.
 UUIDPrimaryKey = Annotated[
@@ -109,6 +116,11 @@ class Order(Base):
     )
 
     id: Mapped[UUIDPrimaryKey]
+    # Readable number (shown as ORD/000123), filled in by PostgreSQL.
+    # Gaps are allowed, so it doesn't need the locked document counter.
+    number: Mapped[int] = mapped_column(
+        BigInteger, Identity(always=True), unique=True
+    )
     customer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customers.id"))
     # Copied from the customer when the order is placed.
     partner_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -172,13 +184,44 @@ class Invoice(Base):
     issued_at: Mapped[Timestamp] = mapped_column(index=True)
 
 
-class InvoiceCounter(Base):
-    """Last invoice number used in each year. Locked while issuing an invoice."""
+class InvoiceItem(Base):
+    """An invoice line, copied from the order, so the invoice is complete on its own."""
 
-    __tablename__ = "invoice_counter"
-    __table_args__ = (CheckConstraint("last_number >= 0", name="last_number_valid"),)
+    __tablename__ = "invoice_items"
+    __table_args__ = (
+        UniqueConstraint("invoice_id", "product_id"),
+        CheckConstraint("unit_price_paise > 0", name="unit_price_positive"),
+        CheckConstraint("quantity > 0", name="quantity_positive"),
+        CheckConstraint(
+            "line_total_paise = unit_price_paise * quantity", name="line_total_correct"
+        ),
+    )
 
-    year: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    id: Mapped[UUIDPrimaryKey]
+    invoice_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("invoices.id"))
+    product_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("products.id"))
+    product_name: Mapped[str]
+    unit_price_paise: Mapped[Paise]
+    quantity: Mapped[int]
+    line_total_paise: Mapped[Paise]
+
+
+class DocumentCounter(Base):
+    """Last gap-free number used, per document type and financial year.
+
+    The row is locked (SELECT ... FOR UPDATE) while a document is numbered.
+    """
+
+    __tablename__ = "document_counters"
+    __table_args__ = (
+        one_of("doc_type", DocumentType),
+        CheckConstraint("period ~ '^[0-9]{4}-[0-9]{2}$'", name="period_format"),
+        CheckConstraint("last_number >= 0", name="last_number_valid"),
+    )
+
+    doc_type: Mapped[str] = mapped_column(primary_key=True)
+    # Financial year, e.g. "2026-27".
+    period: Mapped[str] = mapped_column(primary_key=True)
     last_number: Mapped[int]
 
 
