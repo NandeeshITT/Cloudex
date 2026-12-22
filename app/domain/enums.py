@@ -23,6 +23,12 @@ class OrderStatus(StrEnum):
     CANCELLED = "CANCELLED"
 
 
+class DocumentType(StrEnum):
+    """Documents that need gap-free numbers. Credit notes would be added here."""
+
+    INVOICE = "INVOICE"
+
+
 class PaymentEventStatus(StrEnum):
     SUCCEEDED = "SUCCEEDED"
     FAILED = "FAILED"
