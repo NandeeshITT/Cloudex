@@ -4,7 +4,15 @@ import httpx2 as httpx
 import pytest
 
 from console.api import ApiClient, ApiError
-from console.formatting import ASCII, UNICODE, box, format_rupees, parse_rupees, table
+from console.formatting import (
+    ASCII,
+    UNICODE,
+    box,
+    format_rupees,
+    parse_percent,
+    parse_rupees,
+    table,
+)
 from console.shell import CloudexShell
 
 
@@ -36,7 +44,9 @@ def test_parse_rupees_rejects_bad_amounts(text: str) -> None:
 
 
 def test_table_has_borders_and_aligns_columns() -> None:
-    text = table(["#", "Price"], [["1", "Rs 5.00"], ["10", "Rs 12.00"]], frozenset({0, 1}), UNICODE)
+    text = table(
+        ["#", "Price"], [["1", "Rs 5.00"], ["10", "Rs 12.00"]], frozenset({0, 1}), style=UNICODE
+    )
 
     assert text.splitlines() == [
         "┌────┬──────────┐",
@@ -46,6 +56,45 @@ def test_table_has_borders_and_aligns_columns() -> None:
         "│ 10 │ Rs 12.00 │",
         "└────┴──────────┘",
     ]
+
+
+def test_long_text_wraps_inside_its_cell() -> None:
+    text = table(
+        ["#", "Address"],
+        [["1", "Flat 402, Sunrise Apartments, MG Road"], ["2", "Short"]],
+        max_width={1: 16},
+        style=ASCII,
+    )
+
+    # The column is as wide as its longest wrapped line, never wider than the limit.
+    assert text.splitlines() == [
+        "+---+----------------+",
+        "| # | Address        |",
+        "+---+----------------+",
+        "| 1 | Flat 402,      |",
+        "|   | Sunrise        |",
+        "|   | Apartments, MG |",
+        "|   | Road           |",
+        "| 2 | Short          |",
+        "+---+----------------+",
+    ]
+
+
+def test_empty_value_is_a_centered_hyphen() -> None:
+    row = table(["Partner"], [["-"]], style=ASCII).splitlines()[3]
+
+    assert row == "|    -    |"
+
+
+@pytest.mark.parametrize(("text", "bps"), [("10", 1000), ("7.25", 725), ("8.5%", 850), ("0", 0)])
+def test_parse_percent(text: str, bps: int) -> None:
+    assert parse_percent(text) == bps
+
+
+@pytest.mark.parametrize("text", ["abc", "7.255", "-1", "100.01"])
+def test_parse_percent_rejects_bad_values(text: str) -> None:
+    with pytest.raises(ValueError):
+        parse_percent(text)
 
 
 def test_box_puts_the_title_in_the_border() -> None:
@@ -269,7 +318,7 @@ def test_name_clash_error_is_shown_in_full(capsys: pytest.CaptureFixture[str]) -
         return httpx.Response(409, json={"error": {"code": "PRODUCT_NAME_TAKEN", "message": message}})
 
     shell = CloudexShell(fake_api(handler))
-    shell.onecmd("products --all")
+    shell.onecmd("product list --all")
     shell.onecmd("product unarchive 1")
 
     assert f"Error [PRODUCT_NAME_TAKEN]: {message}" in capsys.readouterr().out
