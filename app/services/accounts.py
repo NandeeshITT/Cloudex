@@ -51,14 +51,24 @@ class AccountService:
 
     def create_partner(self, actor: CurrentUser, data: PartnerCreate) -> PartnerRow:
         user = self._new_user(data, Role.PARTNER)
-        partner = Partner(id=uuid.uuid4(), user=user, commission_bps=data.commission_bps)
+        partner = Partner(
+            id=uuid.uuid4(),
+            user=user,
+            commission_bps=data.commission_bps,
+            address=data.address,
+        )
         self._partners.add(partner)
         self._audit.record(
             actor.id,
             AuditAction.PARTNER_CREATED,
             "partner",
             partner.id,
-            {"email": user.email, "full_name": user.full_name, "commission_bps": data.commission_bps},
+            {
+                "email": user.email,
+                "full_name": user.full_name,
+                "commission_bps": data.commission_bps,
+                "address": data.address,
+            },
         )
         self._commit()
         return self._partner_row(partner.id)

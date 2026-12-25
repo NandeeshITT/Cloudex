@@ -32,14 +32,17 @@ def _get_or_create_user(
 
 
 def _get_or_create_partner(
-    session: Session, email: str, full_name: str, commission_bps: int
+    session: Session, email: str, full_name: str, commission_bps: int, address: str
 ) -> Partner:
     user = _get_or_create_user(session, email, full_name, Role.PARTNER)
     partner = session.scalar(select(Partner).where(Partner.user_id == user.id))
     if partner is None:
-        partner = Partner(user_id=user.id, commission_bps=commission_bps)
+        partner = Partner(user_id=user.id, commission_bps=commission_bps, address=address)
         session.add(partner)
         session.flush()
+    elif partner.address == "Not provided":
+        # Filled in by the migration that added addresses; give it the sample one.
+        partner.address = address
     return partner
 
 
@@ -76,10 +79,18 @@ def seed(session: Session) -> None:
     _get_or_create_user(session, "admin@example.com", "Asha Admin", Role.ADMIN)
 
     north = _get_or_create_partner(
-        session, "north@example.com", "North Resellers", commission_bps=1000
+        session,
+        "north@example.com",
+        "North Resellers",
+        commission_bps=1000,
+        address="5 Residency Road, Bengaluru",
     )
     south = _get_or_create_partner(
-        session, "south@example.com", "South Resellers", commission_bps=725
+        session,
+        "south@example.com",
+        "South Resellers",
+        commission_bps=725,
+        address="22 Marine Drive, Kochi",
     )
 
     _ensure_customer(

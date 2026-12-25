@@ -71,6 +71,8 @@ class Partner(Base):
     id: Mapped[UUIDPrimaryKey]
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), unique=True)
     commission_bps: Mapped[int]
+    # Business address. Not printed on invoices: those come from the admin.
+    address: Mapped[str]
     created_at: Mapped[Timestamp]
 
     # Tells SQLAlchemy a partner needs its user, so the user is inserted first.

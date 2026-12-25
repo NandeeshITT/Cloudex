@@ -40,6 +40,7 @@ class NewAccount(BaseModel):
 
 class PartnerCreate(NewAccount):
     commission_bps: CommissionBps
+    address: Address
 
 
 class CommissionUpdate(BaseModel):
@@ -51,6 +52,7 @@ class PartnerOut(BaseModel):
     email: str
     full_name: str
     commission_bps: int
+    address: str
     customer_count: int
     created_at: datetime
 
