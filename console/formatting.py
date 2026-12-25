@@ -1,6 +1,7 @@
 """Money in rupees, and boxes and tables for the console."""
 
 import sys
+import textwrap
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
@@ -29,6 +30,25 @@ def parse_rupees(text: str) -> int:
     if not amount.is_finite() or amount != amount.quantize(Decimal("0.01")):
         raise ValueError("Use at most two decimal places")
     return int(amount * 100)
+
+
+def format_percent(bps: int) -> str:
+    """725 basis points -> "7.25%"."""
+    return f"{bps / 100:.2f}%"
+
+
+def parse_percent(text: str) -> int:
+    """"7.25" -> 725 basis points. 0 to 100, at most two decimal places."""
+    cleaned = text.strip().removesuffix("%").strip()
+    try:
+        percent = Decimal(cleaned)
+    except InvalidOperation:
+        raise ValueError("Enter a percentage like 10 or 7.25") from None
+    if not percent.is_finite() or percent != percent.quantize(Decimal("0.01")):
+        raise ValueError("Use at most two decimal places")
+    if not 0 <= percent <= 100:
+        raise ValueError("Commission must be between 0 and 100%")
+    return int(percent * 100)
 
 
 # --- Boxes and tables ---
@@ -75,32 +95,65 @@ def box(title: str, lines: list[str], style: BoxStyle | None = None) -> str:
     )
 
 
+EMPTY = "-"  # shown, centered, when a cell has no value
+
+
 def table(
     headers: list[str],
     rows: list[list[str]],
     right_align: frozenset[int] = frozenset(),
+    max_width: dict[int, int] | None = None,
     style: BoxStyle | None = None,
 ) -> str:
-    """A table with borders. Columns in right_align (by index) line up on the right."""
+    """A table with borders.
+
+    right_align: column numbers that line up on the right (numbers, money).
+    max_width: column number -> width; longer text wraps onto extra lines in the cell.
+    A cell holding only "-" (no value) is centered.
+    """
     s = style or current_style()
-    widths = [max(len(str(cell)) for cell in column) for column in zip(headers, *rows)]
+    limits = max_width or {}
+
+    def cell_lines(index: int, cell: str) -> list[str]:
+        limit = limits.get(index)
+        if limit is None or len(cell) <= limit:
+            return [cell]
+        return textwrap.wrap(cell, limit, break_long_words=True) or [""]
+
+    wrapped = [[cell_lines(i, str(cell)) for i, cell in enumerate(row)] for row in rows]
+    widths = [
+        max([len(header), *(len(line) for row in wrapped for line in row[i])])
+        for i, header in enumerate(headers)
+    ]
 
     def border(left: str, join: str, right: str) -> str:
         return left + join.join(s.line * (width + 2) for width in widths) + right
 
-    def row(cells: list[str]) -> str:
-        parts = [
-            str(cell).rjust(width) if index in right_align else str(cell).ljust(width)
-            for index, (cell, width) in enumerate(zip(cells, widths))
-        ]
+    def line(cells: list[str]) -> str:
+        parts = []
+        for index, (cell, width) in enumerate(zip(cells, widths)):
+            if cell == EMPTY:
+                parts.append(cell.center(width))
+            elif index in right_align:
+                parts.append(cell.rjust(width))
+            else:
+                parts.append(cell.ljust(width))
         return s.side + s.side.join(f" {part} " for part in parts) + s.side
+
+    def row_lines(cells: list[list[str]]) -> list[str]:
+        """One table row; as tall as its longest wrapped cell."""
+        height = max(len(lines) for lines in cells)
+        return [
+            line([lines[n] if n < len(lines) else "" for lines in cells])
+            for n in range(height)
+        ]
 
     return "\n".join(
         [
             border(s.top_left, s.top_join, s.top_right),
-            row(headers),
+            line(headers),
             border(s.left_join, s.cross, s.right_join),
-            *(row(cells) for cells in rows),
+            *(text for cells in wrapped for text in row_lines(cells)),
             border(s.bottom_left, s.bottom_join, s.bottom_right),
         ]
     )
