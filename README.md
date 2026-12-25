@@ -23,6 +23,7 @@ app/
   repositories/  database access behind interfaces
   adapters/      payment gateway, clock
   db/            SQLAlchemy models and session
+console/         console client (talks to the API over HTTP)
 migrations/      Alembic migrations
 scripts/         sample data
 tests/
@@ -75,6 +76,14 @@ uvicorn app.main:app --reload
 
 - Health check: http://127.0.0.1:8000/health
 - API docs: http://127.0.0.1:8000/docs
+
+With the server running, start the console client in a second terminal:
+
+```bash
+python -m console
+```
+
+Type `help` for the commands, for example `login admin@example.com`, then `products`.
 
 ## Test
 
