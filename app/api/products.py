@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query, status
 from app.adapters.security import CurrentUser
 from app.api.dependencies import CurrentUserDep, SessionDep, require_role
 from app.domain.enums import Role
+from app.repositories.audit import SqlAuditRepository
 from app.repositories.products import SqlProductRepository
 from app.schemas.products import ProductCreate, ProductOut, ProductUpdate
 from app.services.products import ProductService
@@ -18,7 +19,7 @@ AdminDep = Annotated[CurrentUser, Depends(require_role(Role.ADMIN))]
 
 
 def _service(session: SessionDep) -> ProductService:
-    return ProductService(session, SqlProductRepository(session))
+    return ProductService(session, SqlProductRepository(session), SqlAuditRepository(session))
 
 
 ServiceDep = Annotated[ProductService, Depends(_service)]
@@ -26,30 +27,30 @@ ServiceDep = Annotated[ProductService, Depends(_service)]
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_product(
-    body: ProductCreate, _: AdminDep, service: ServiceDep
+    body: ProductCreate, admin: AdminDep, service: ServiceDep
 ) -> ProductOut:
-    return ProductOut.from_model(service.create(body))
+    return ProductOut.from_model(service.create(admin.id, body))
 
 
 @router.patch("/{product_id}")
 def update_product(
-    product_id: uuid.UUID, body: ProductUpdate, _: AdminDep, service: ServiceDep
+    product_id: uuid.UUID, body: ProductUpdate, admin: AdminDep, service: ServiceDep
 ) -> ProductOut:
-    return ProductOut.from_model(service.update(product_id, body))
+    return ProductOut.from_model(service.update(admin.id, product_id, body))
 
 
 @router.post("/{product_id}/archive")
 def archive_product(
-    product_id: uuid.UUID, _: AdminDep, service: ServiceDep
+    product_id: uuid.UUID, admin: AdminDep, service: ServiceDep
 ) -> ProductOut:
-    return ProductOut.from_model(service.archive(product_id))
+    return ProductOut.from_model(service.archive(admin.id, product_id))
 
 
 @router.post("/{product_id}/unarchive")
 def unarchive_product(
-    product_id: uuid.UUID, _: AdminDep, service: ServiceDep
+    product_id: uuid.UUID, admin: AdminDep, service: ServiceDep
 ) -> ProductOut:
-    return ProductOut.from_model(service.unarchive(product_id))
+    return ProductOut.from_model(service.unarchive(admin.id, product_id))
 
 
 @router.get("")
