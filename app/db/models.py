@@ -14,6 +14,7 @@ from sqlalchemy import (
     UniqueConstraint,
     false,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -104,6 +105,15 @@ class Product(Base):
     is_archived: Mapped[bool] = mapped_column(server_default=false())
     created_at: Mapped[Timestamp]
     updated_at: Mapped[Timestamp] = mapped_column(onupdate=func.now())
+
+
+# Two active products can't share a name (ignoring case). Archived names can be reused.
+Index(
+    "uq_products_active_name",
+    func.lower(Product.name),
+    unique=True,
+    postgresql_where=text("NOT is_archived"),
+)
 
 
 class Order(Base):

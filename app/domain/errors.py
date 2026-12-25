@@ -16,3 +16,11 @@ class AuthenticationError(AppError):
 
 class PermissionDeniedError(AppError):
     """We know who the caller is, but their role may not do this."""
+
+
+class NotFoundError(AppError):
+    """The record doesn't exist, or the caller isn't allowed to know it exists."""
+
+
+class ConflictError(AppError):
+    """The request is valid, but clashes with the current state of the data."""
