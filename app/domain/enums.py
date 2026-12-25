@@ -29,6 +29,15 @@ class DocumentType(StrEnum):
     INVOICE = "INVOICE"
 
 
+class AuditAction(StrEnum):
+    """What happened, as written to the audit log. Each feature adds its own."""
+
+    PRODUCT_CREATED = "PRODUCT_CREATED"
+    PRODUCT_UPDATED = "PRODUCT_UPDATED"
+    PRODUCT_ARCHIVED = "PRODUCT_ARCHIVED"
+    PRODUCT_UNARCHIVED = "PRODUCT_UNARCHIVED"
+
+
 class PaymentEventStatus(StrEnum):
     SUCCEEDED = "SUCCEEDED"
     FAILED = "FAILED"

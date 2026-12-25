@@ -5,23 +5,17 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.adapters.security import CurrentUser, TokenService
-from app.db.models import Product
+from app.db.models import AuditLog, Product, User
 from app.domain.enums import Role
 
 
-@pytest.fixture
-def as_role(tokens: TokenService):
-    def headers(role: Role) -> dict[str, str]:
-        token = tokens.create(CurrentUser(id=uuid.uuid4(), role=role))
-        return {"Authorization": f"Bearer {token}"}
-
-    return headers
-
-
-@pytest.fixture
-def admin(as_role) -> dict[str, str]:
-    return as_role(Role.ADMIN)
+def audit_entries(session: Session, product_id: str) -> list[AuditLog]:
+    query = (
+        select(AuditLog)
+        .where(AuditLog.entity_id == uuid.UUID(product_id))
+        .order_by(AuditLog.created_at)
+    )
+    return list(session.scalars(query))
 
 
 def create(client: TestClient, admin: dict[str, str], **changes: object) -> dict:
@@ -197,6 +191,90 @@ def test_only_admin_can_unarchive(
     response = client.post(f"/api/products/{product_id}/unarchive", headers=as_role(role))
 
     assert response.status_code == 403
+
+
+# --- Audit log ---
+
+
+def test_create_records_who_did_it_and_what(
+    client: TestClient, admin: dict[str, str], admin_user: User, session: Session
+) -> None:
+    product = create(client, admin, payment_modes=["ONLINE", "OFFLINE"])
+
+    [entry] = audit_entries(session, product["id"])
+    assert entry.action == "PRODUCT_CREATED"
+    assert entry.actor_user_id == admin_user.id
+    assert entry.entity_type == "product"
+    assert entry.details == {
+        "name": "Cloud Backup",
+        "price_paise": 499_900,
+        "payment_modes": ["ONLINE", "OFFLINE"],
+    }
+
+
+def test_edit_records_only_what_changed(
+    client: TestClient, admin: dict[str, str], session: Session
+) -> None:
+    product_id = create(client, admin)["id"]
+
+    client.patch(
+        f"/api/products/{product_id}",
+        json={"name": "Cloud Backup", "price_paise": 599_900},
+        headers=admin,
+    )
+
+    entry = audit_entries(session, product_id)[-1]
+    assert entry.action == "PRODUCT_UPDATED"
+    assert entry.details == {"price_paise": {"from": 499_900, "to": 599_900}}
+
+
+def test_actions_that_change_nothing_are_not_recorded(
+    client: TestClient, admin: dict[str, str], session: Session
+) -> None:
+    product_id = create(client, admin)["id"]
+
+    client.patch(f"/api/products/{product_id}", json={"price_paise": 499_900}, headers=admin)
+    client.post(f"/api/products/{product_id}/unarchive", headers=admin)
+    client.post(f"/api/products/{product_id}/archive", headers=admin)
+    client.post(f"/api/products/{product_id}/archive", headers=admin)
+
+    assert [e.action for e in audit_entries(session, product_id)] == [
+        "PRODUCT_CREATED",
+        "PRODUCT_ARCHIVED",
+    ]
+
+
+def test_archive_and_unarchive_are_recorded(
+    client: TestClient, admin: dict[str, str], session: Session
+) -> None:
+    product_id = create(client, admin)["id"]
+
+    client.post(f"/api/products/{product_id}/archive", headers=admin)
+    client.post(f"/api/products/{product_id}/unarchive", headers=admin)
+
+    assert [e.action for e in audit_entries(session, product_id)] == [
+        "PRODUCT_CREATED",
+        "PRODUCT_ARCHIVED",
+        "PRODUCT_UNARCHIVED",
+    ]
+
+
+def test_failed_action_leaves_no_audit_entry(
+    client: TestClient, admin: dict[str, str], session: Session
+) -> None:
+    create(client, admin, name="Cloud Backup")
+
+    response = client.post(
+        "/api/products",
+        json={"name": "cloud backup", "price_paise": 100, "payment_modes": ["ONLINE"]},
+        headers=admin,
+    )
+
+    assert response.status_code == 409
+    created = session.scalars(
+        select(AuditLog).where(AuditLog.action == "PRODUCT_CREATED")
+    ).all()
+    assert len(created) == 1
 
 
 def test_unknown_product_gives_404(client: TestClient, admin: dict[str, str]) -> None:

@@ -44,14 +44,27 @@ class EmptyRepository:
         return False
 
 
+class FakeAudit:
+    def __init__(self) -> None:
+        self.entries: list[tuple] = []
+
+    def record(self, actor_id, action, entity_type, entity_id, details=None) -> None:
+        self.entries.append((actor_id, action, entity_type, entity_id, details))
+
+
 NEW_PRODUCT = ProductCreate(name="VPN", price_paise=100, payment_modes=["ONLINE"])
+ADMIN_ID = uuid.uuid4()
+
+
+def service(session: FailingSession) -> ProductService:
+    return ProductService(session, EmptyRepository(), FakeAudit())  # type: ignore[arg-type]
 
 
 def test_name_index_clash_becomes_a_clear_conflict() -> None:
     session = FailingSession(ACTIVE_NAME_INDEX)
 
     with pytest.raises(ConflictError) as caught:
-        ProductService(session, EmptyRepository()).create(NEW_PRODUCT)  # type: ignore[arg-type]
+        service(session).create(ADMIN_ID, NEW_PRODUCT)
 
     assert caught.value.code == "PRODUCT_NAME_TAKEN"
     assert session.rolled_back
@@ -61,6 +74,22 @@ def test_any_other_database_rule_is_not_reported_as_a_name_clash() -> None:
     session = FailingSession("ck_products_price_positive")
 
     with pytest.raises(IntegrityError):
-        ProductService(session, EmptyRepository()).create(NEW_PRODUCT)  # type: ignore[arg-type]
+        service(session).create(ADMIN_ID, NEW_PRODUCT)
 
     assert session.rolled_back
+
+
+def test_audit_entry_is_added_before_the_commit() -> None:
+    """Added first, so the single commit saves the change and its entry together."""
+    audit = FakeAudit()
+
+    class RecordingSession(FailingSession):
+        def commit(self) -> None:
+            self.entries_at_commit = list(audit.entries)
+
+    session = RecordingSession("")
+    ProductService(session, EmptyRepository(), audit).create(ADMIN_ID, NEW_PRODUCT)  # type: ignore[arg-type]
+
+    [(actor, action, entity_type, _, details)] = session.entries_at_commit
+    assert (actor, action, entity_type) == (ADMIN_ID, "PRODUCT_CREATED", "product")
+    assert details["name"] == "VPN"

@@ -1,13 +1,16 @@
 """Fixtures for tests that use the real test database (cloudex_test)."""
 
-from collections.abc import Iterator
+import uuid
+from collections.abc import Callable, Iterator
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, make_url
 from sqlalchemy.orm import Session
 
-from app.adapters.security import TokenService
+from app.adapters.security import CurrentUser, TokenService
+from app.db.models import User
+from app.domain.enums import Role
 from app.api.dependencies import get_token_service
 from app.config import get_settings
 from app.db.session import get_session
@@ -41,6 +44,49 @@ def session(engine: Engine) -> Iterator[Session]:
 @pytest.fixture
 def tokens() -> TokenService:
     return TokenService("integration-test-secret-long-enough", expiry_minutes=5)
+
+
+@pytest.fixture
+def make_user(session: Session) -> Callable[[Role], User]:
+    """Create a real user, so audit entries and other links to users are valid."""
+
+    def make(role: Role) -> User:
+        user = User(
+            email=f"{role.lower()}-{uuid.uuid4().hex[:8]}@example.com",
+            password_hash="not-used-in-these-tests",
+            full_name=f"Test {role.title()}",
+            role=role,
+        )
+        session.add(user)
+        session.flush()
+        return user
+
+    return make
+
+
+@pytest.fixture
+def headers_for(tokens: TokenService) -> Callable[[User], dict[str, str]]:
+    def headers(user: User) -> dict[str, str]:
+        token = tokens.create(CurrentUser(id=user.id, role=Role(user.role)))
+        return {"Authorization": f"Bearer {token}"}
+
+    return headers
+
+
+@pytest.fixture
+def as_role(make_user, headers_for) -> Callable[[Role], dict[str, str]]:
+    """Headers for a new user with the given role."""
+    return lambda role: headers_for(make_user(role))
+
+
+@pytest.fixture
+def admin_user(make_user) -> User:
+    return make_user(Role.ADMIN)
+
+
+@pytest.fixture
+def admin(admin_user: User, headers_for) -> dict[str, str]:
+    return headers_for(admin_user)
 
 
 @pytest.fixture
