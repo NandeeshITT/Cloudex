@@ -10,6 +10,7 @@ def partner(**changes: object) -> dict[str, object]:
         "full_name": "North Resellers",
         "password": "Password123",
         "commission_bps": 1000,
+        "address": "5 Residency Road, Bengaluru",
     }
     return data | changes
 
@@ -30,6 +31,8 @@ def test_email_is_trimmed_and_lowercased() -> None:
         {"password": "short"},
         {"commission_bps": -1},
         {"commission_bps": 10_001},
+        {"address": "   "},
+        {"address": None},
     ],
     ids=[
         "email without @",
@@ -39,6 +42,8 @@ def test_email_is_trimmed_and_lowercased() -> None:
         "password under 8 characters",
         "negative commission",
         "commission over 100%",
+        "blank address",
+        "missing address",
     ],
 )
 def test_invalid_partner_is_rejected(changes: dict[str, object]) -> None:

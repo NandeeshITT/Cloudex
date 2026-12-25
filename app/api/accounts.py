@@ -50,6 +50,7 @@ def _partner_out(row: PartnerRow) -> PartnerOut:
         email=row.user.email,
         full_name=row.user.full_name,
         commission_bps=row.partner.commission_bps,
+        address=row.partner.address,
         customer_count=row.customer_count,
         created_at=row.partner.created_at,
     )

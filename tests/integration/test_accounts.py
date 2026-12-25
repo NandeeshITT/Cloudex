@@ -20,6 +20,7 @@ def new_partner(client: TestClient, admin: Headers, **changes: object) -> dict:
         "full_name": "North Resellers",
         "password": "Password123",
         "commission_bps": 1000,
+        "address": "5 Residency Road, Bengaluru",
     }
     response = client.post("/api/partners", json=body | changes, headers=admin)
     assert response.status_code == 201, response.text
@@ -55,10 +56,13 @@ def partner_login(client: TestClient, admin: Headers) -> Callable[[], tuple[dict
 
 
 def test_admin_creates_partner_who_can_then_log_in(client: TestClient, admin: Headers) -> None:
-    partner = new_partner(client, admin, email="North@Example.com", commission_bps=725)
+    partner = new_partner(
+        client, admin, email="North@Example.com", commission_bps=725, address="  4 Beach Road  "
+    )
 
     assert partner["email"] == "north@example.com"
     assert partner["commission_bps"] == 725
+    assert partner["address"] == "4 Beach Road"
     assert partner["customer_count"] == 0
     login = client.post(
         "/api/auth/login", json={"email": "north@example.com", "password": "Password123"}
@@ -256,6 +260,7 @@ def test_failed_creation_saves_nothing(client: TestClient, admin: Headers, sessi
             "full_name": "Copy",
             "password": "Password123",
             "commission_bps": 500,
+            "address": "Somewhere",
         },
         headers=admin,
     )
