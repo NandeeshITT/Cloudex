@@ -24,3 +24,7 @@ class NotFoundError(AppError):
 
 class ConflictError(AppError):
     """The request is valid, but clashes with the current state of the data."""
+
+
+class RuleViolationError(AppError):
+    """The request is well formed, but breaks a business rule."""

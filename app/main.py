@@ -2,7 +2,7 @@
 
 from fastapi import FastAPI
 
-from app.api import auth, health, products
+from app.api import accounts, auth, health, products
 from app.api.errors import register_error_handlers
 
 
@@ -12,6 +12,8 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(products.router)
+    app.include_router(accounts.partners_router)
+    app.include_router(accounts.customers_router)
     return app
 
 

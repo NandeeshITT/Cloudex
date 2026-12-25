@@ -17,7 +17,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.domain.enums import (
@@ -71,7 +71,12 @@ class Partner(Base):
     id: Mapped[UUIDPrimaryKey]
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), unique=True)
     commission_bps: Mapped[int]
+    # Business address. Not printed on invoices: those come from the admin.
+    address: Mapped[str]
     created_at: Mapped[Timestamp]
+
+    # Tells SQLAlchemy a partner needs its user, so the user is inserted first.
+    user: Mapped[User] = relationship()
 
 
 class Customer(Base):
@@ -85,6 +90,9 @@ class Customer(Base):
     )
     billing_address: Mapped[str]
     created_at: Mapped[Timestamp]
+
+    # Tells SQLAlchemy a customer needs its user, so the user is inserted first.
+    user: Mapped[User] = relationship()
 
 
 # --- Catalog and orders ---

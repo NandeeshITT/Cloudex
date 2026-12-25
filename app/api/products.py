@@ -5,8 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 
-from app.adapters.security import CurrentUser
-from app.api.dependencies import CurrentUserDep, SessionDep, require_role
+from app.api.dependencies import AdminDep, CurrentUserDep, SessionDep
 from app.domain.enums import Role
 from app.repositories.audit import SqlAuditRepository
 from app.repositories.products import SqlProductRepository
@@ -14,8 +13,6 @@ from app.schemas.products import ProductCreate, ProductOut, ProductUpdate
 from app.services.products import ProductService
 
 router = APIRouter(prefix="/api/products", tags=["products"])
-
-AdminDep = Annotated[CurrentUser, Depends(require_role(Role.ADMIN))]
 
 
 def _service(session: SessionDep) -> ProductService:
