@@ -11,6 +11,8 @@ from app.db.models import User
 class UserRepository(Protocol):
     def get_by_email(self, email: str) -> User | None: ...
 
+    def add(self, user: User) -> None: ...
+
 
 class SqlUserRepository:
     def __init__(self, session: Session) -> None:
@@ -18,3 +20,6 @@ class SqlUserRepository:
 
     def get_by_email(self, email: str) -> User | None:
         return self._session.scalar(select(User).where(User.email == email))
+
+    def add(self, user: User) -> None:
+        self._session.add(user)
