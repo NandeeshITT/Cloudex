@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.db.errors import broken_constraint
 from app.db.models import Product
 from app.domain.enums import AuditAction, PaymentMode
 from app.domain.errors import ConflictError, NotFoundError
@@ -16,12 +17,6 @@ from app.schemas.products import ProductCreate, ProductUpdate
 
 ACTIVE_NAME_INDEX = "uq_products_active_name"
 _ENTITY = "product"
-
-
-def _broken_constraint(error: IntegrityError) -> str | None:
-    """Name of the database rule that failed, as PostgreSQL reports it."""
-    diag = getattr(error.orig, "diag", None)
-    return getattr(diag, "constraint_name", None)
 
 
 def _name_taken() -> ConflictError:
@@ -146,6 +141,6 @@ class ProductService:
             # Two requests passed the name check at the same moment, and the
             # database's unique index stopped the second one. Any other broken
             # rule is a real bug: let it surface as an internal error.
-            if _broken_constraint(error) == ACTIVE_NAME_INDEX:
+            if broken_constraint(error) == ACTIVE_NAME_INDEX:
                 raise on_name_clash() from error
             raise

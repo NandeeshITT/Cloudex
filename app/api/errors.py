@@ -13,6 +13,7 @@ from app.domain.errors import (
     ConflictError,
     NotFoundError,
     PermissionDeniedError,
+    RuleViolationError,
 )
 
 _STATUS_BY_ERROR: dict[type[AppError], HTTPStatus] = {
@@ -20,6 +21,7 @@ _STATUS_BY_ERROR: dict[type[AppError], HTTPStatus] = {
     PermissionDeniedError: HTTPStatus.FORBIDDEN,
     NotFoundError: HTTPStatus.NOT_FOUND,
     ConflictError: HTTPStatus.CONFLICT,
+    RuleViolationError: HTTPStatus.UNPROCESSABLE_ENTITY,
 }
 
 
