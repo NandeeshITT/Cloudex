@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from app.domain.enums import OrderStatus, PaymentMode
 from app.domain.orders import MAX_LINES, MAX_QUANTITY
@@ -49,3 +49,14 @@ class OrderOut(OrderSummaryOut):
     payment_reference: str | None
     updated_at: datetime
     items: list[OrderLineOut]
+
+
+class OrderApprovedOut(OrderOut):
+    invoice_number: str  # the invoice created by the approval
+
+
+class RejectRequest(BaseModel):
+    # Optional; kept in the audit log, e.g. "Bank transfer not received after 7 days".
+    reason: Annotated[
+        str | None, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ] = None
