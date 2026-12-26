@@ -14,6 +14,8 @@ class ProductRepository(Protocol):
 
     def get(self, product_id: uuid.UUID) -> Product | None: ...
 
+    def get_many(self, product_ids: list[uuid.UUID]) -> dict[uuid.UUID, Product]: ...
+
     def list(self, include_archived: bool) -> list[Product]: ...
 
     def active_name_taken(
@@ -30,6 +32,11 @@ class SqlProductRepository:
 
     def get(self, product_id: uuid.UUID) -> Product | None:
         return self._session.get(Product, product_id)
+
+    def get_many(self, product_ids: list[uuid.UUID]) -> dict[uuid.UUID, Product]:
+        """The products found, by id. Missing ids are simply absent."""
+        products = self._session.scalars(select(Product).where(Product.id.in_(product_ids)))
+        return {product.id: product for product in products}
 
     def list(self, include_archived: bool) -> list[Product]:
         query = select(Product).order_by(Product.name)

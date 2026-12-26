@@ -3,7 +3,18 @@
 import sys
 import textwrap
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from zoneinfo import ZoneInfo
+
+# The business time zone. The server stores UTC; people read Indian time.
+BUSINESS_TIMEZONE = ZoneInfo("Asia/Kolkata")
+
+
+def format_time(iso_text: str) -> str:
+    """"2026-12-26T08:35:00Z" -> "26 Dec 2026, 14:05" (Indian time)."""
+    moment = datetime.fromisoformat(iso_text.replace("Z", "+00:00"))
+    return moment.astimezone(BUSINESS_TIMEZONE).strftime("%d %b %Y, %H:%M")
 
 
 def format_rupees(paise: int) -> str:

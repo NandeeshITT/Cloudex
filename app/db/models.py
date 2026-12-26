@@ -153,6 +153,10 @@ class Order(Base):
     created_at: Mapped[Timestamp]
     updated_at: Mapped[Timestamp] = mapped_column(onupdate=func.now())
 
+    # The order's lines. The relationship also makes SQLAlchemy insert the
+    # order before its lines (the lesson from partners and customers).
+    items: Mapped[list["OrderItem"]] = relationship(order_by="OrderItem.product_name")
+
 
 class OrderItem(Base):
     __tablename__ = "order_items"
