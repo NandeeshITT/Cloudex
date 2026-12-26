@@ -51,7 +51,11 @@ Prerequisites: Python 3.14 and PostgreSQL running locally.
    pip install -r requirements.txt
    ```
 
-3. Copy `.env.example` to `.env`, set your database password and generate a `JWT_SECRET`.
+3. Copy `.env.example` to `.env`, set your database password, and generate `JWT_SECRET` and `PAYMENT_WEBHOOK_SECRET` (each at least 32 characters):
+
+   ```bash
+   python -c "import secrets; print(secrets.token_hex(32))"
+   ```
 
 4. Create the tables in both databases:
 

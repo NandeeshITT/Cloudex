@@ -2,7 +2,7 @@
 
 from fastapi import FastAPI
 
-from app.api import accounts, auth, health, invoices, orders, products
+from app.api import accounts, auth, health, invoices, orders, payments, products
 from app.api.errors import register_error_handlers
 
 
@@ -16,6 +16,7 @@ def create_app() -> FastAPI:
     app.include_router(accounts.customers_router)
     app.include_router(orders.router)
     app.include_router(invoices.router)
+    app.include_router(payments.router)
     return app
 
 

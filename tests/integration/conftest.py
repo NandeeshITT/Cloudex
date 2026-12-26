@@ -12,6 +12,7 @@ from app.adapters.security import CurrentUser, TokenService
 from app.db.models import User
 from app.domain.enums import Role
 from app.api.dependencies import get_token_service
+from app.api.payments import get_webhook_secret
 from app.config import get_settings
 from app.db.session import get_session
 from app.main import create_app
@@ -153,9 +154,14 @@ def new_product(client: TestClient, admin: dict[str, str]) -> Callable[..., dict
     return make
 
 
+WEBHOOK_SECRET = "integration-test-webhook-secret-long-enough"
+
+
 @pytest.fixture
 def client(session: Session, tokens: TokenService) -> TestClient:
     app = create_app()
     app.dependency_overrides[get_session] = lambda: session
     app.dependency_overrides[get_token_service] = lambda: tokens
+    # Tests don't depend on the secret in your .env.
+    app.dependency_overrides[get_webhook_secret] = lambda: WEBHOOK_SECRET
     return TestClient(app)

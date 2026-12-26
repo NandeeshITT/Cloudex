@@ -35,6 +35,8 @@ class OrderRepository(Protocol):
 
     def get_for_update(self, order_id: uuid.UUID, scope: OrderScope) -> Order | None: ...
 
+    def get_by_payment_reference_for_update(self, reference: str) -> Order | None: ...
+
     def list(
         self, scope: OrderScope, status: str | None, limit: int, offset: int
     ) -> list[OrderRow]: ...
@@ -62,6 +64,16 @@ class SqlOrderRepository:
     def get_for_update(self, order_id: uuid.UUID, scope: OrderScope) -> Order | None:
         """Lock the order row until commit, so two changes to one order can't overlap."""
         query = _scoped(select(Order).where(Order.id == order_id), scope).with_for_update()
+        return self._session.scalar(query)
+
+    def get_by_payment_reference_for_update(self, reference: str) -> Order | None:
+        """For gateway callbacks: find and lock the order the payment belongs to."""
+        query = (
+            select(Order)
+            .where(Order.payment_reference == reference)
+            .with_for_update()
+            .execution_options(populate_existing=True)  # read its status after the lock
+        )
         return self._session.scalar(query)
 
     def list(
