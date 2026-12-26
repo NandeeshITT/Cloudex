@@ -1,10 +1,15 @@
-"""Required test: many invoices at the same moment get unique, gap-free numbers.
+"""Required concurrency tests.
 
-Unlike other tests, this one needs real, separate connections that commit, so it
-creates its own data, uses its own financial year (2090-91) and deletes
-everything it made afterwards.
+1. Many invoices at the same moment get unique, gap-free numbers.
+2. The same payment callback delivered many times at once gives one invoice
+   and one commission entry.
+
+Unlike other tests, these need real, separate connections that commit, so they
+create their own data, use their own financial year (2090-91) and delete
+everything they made afterwards.
 """
 
+import json
 import threading
 import uuid
 from collections.abc import Iterator
@@ -16,6 +21,7 @@ from sqlalchemy import Engine, create_engine, delete, select
 from sqlalchemy.orm import Session
 
 from app.adapters.clock import FixedClock
+from app.adapters.signing import sign
 from app.db.models import (
     AuditLog,
     CommissionEntry,
@@ -25,12 +31,53 @@ from app.db.models import (
     InvoiceItem,
     Order,
     OrderItem,
+    Partner,
+    PaymentEvent,
     Product,
     User,
 )
 from app.repositories.audit import SqlAuditRepository
 from app.repositories.invoices import SqlDocumentCounterRepository, SqlInvoiceRepository
+from app.repositories.orders import SqlOrderRepository
+from app.repositories.payments import SqlPaymentEventRepository
 from app.services.billing import BillingService
+from app.services.payments import PaymentService
+
+SECRET = "concurrency-test-webhook-secret-long"
+IST = ZoneInfo("Asia/Kolkata")
+
+
+def billing_for(session: Session) -> BillingService:
+    return BillingService(
+        session,
+        SqlInvoiceRepository(session),
+        SqlDocumentCounterRepository(session),
+        SqlAuditRepository(session),
+        FixedClock(YEAR_2090),
+        IST,
+    )
+
+
+def run_together(count: int, work) -> list[BaseException]:
+    """Start `count` threads at the same moment; return any errors they raised."""
+    start_together = threading.Barrier(count)
+    errors: list[BaseException] = []
+    lock = threading.Lock()
+
+    def run(index: int) -> None:
+        try:
+            start_together.wait()
+            work(index)
+        except BaseException as error:  # collected and reported by the test
+            with lock:
+                errors.append(error)
+
+    threads = [threading.Thread(target=run, args=(i,)) for i in range(count)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    return errors
 
 PARALLEL = 50
 YEAR_2090 = datetime(2090, 6, 1, 6, 0, tzinfo=UTC)  # financial year 2090-91
@@ -92,37 +139,111 @@ def committed_orders(concurrent_engine: Engine) -> Iterator[list[uuid.UUID]]:
 def test_simultaneous_invoices_get_unique_gap_free_numbers(
     concurrent_engine: Engine, committed_orders: list[uuid.UUID]
 ) -> None:
-    start_together = threading.Barrier(PARALLEL)
     numbers: list[str] = []
-    errors: list[BaseException] = []
     lock = threading.Lock()
 
-    def pay(order_id: uuid.UUID) -> None:
-        try:
-            with Session(concurrent_engine) as session:
-                start_together.wait()  # all threads begin at the same moment
-                order = session.get_one(Order, order_id, with_for_update=True)
-                billing = BillingService(
-                    session,
-                    SqlInvoiceRepository(session),
-                    SqlDocumentCounterRepository(session),
-                    SqlAuditRepository(session),
-                    FixedClock(YEAR_2090),
-                    ZoneInfo("Asia/Kolkata"),
-                )
-                invoice = billing.mark_paid(order, actor_id=None)
-                session.commit()
-                with lock:
-                    numbers.append(invoice.number)
-        except BaseException as error:  # collected and reported below
+    def pay(index: int) -> None:
+        with Session(concurrent_engine) as session:
+            order = session.get_one(Order, committed_orders[index], with_for_update=True)
+            invoice = billing_for(session).mark_paid(order, actor_id=None)
+            session.commit()
             with lock:
-                errors.append(error)
+                numbers.append(invoice.number)
 
-    threads = [threading.Thread(target=pay, args=(order_id,)) for order_id in committed_orders]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(timeout=60)
+    errors = run_together(PARALLEL, pay)
 
     assert errors == []
     assert sorted(numbers) == [f"INV/9091/{n:06d}" for n in range(1, PARALLEL + 1)]
+
+
+DELIVERIES = 20
+
+
+@pytest.fixture
+def committed_partner_order(concurrent_engine: Engine) -> Iterator[Order]:
+    """One online order of a partner's customer, committed for real, removed afterwards."""
+    tag = uuid.uuid4().hex[:8]
+    with Session(concurrent_engine, expire_on_commit=False) as session:
+        session.execute(delete(DocumentCounter).where(DocumentCounter.period == PERIOD))
+        partner_user = User(email=f"p-{tag}@example.com", password_hash="x", full_name="Partner", role="PARTNER")
+        partner = Partner(user=partner_user, commission_bps=1000, address="1 Partner Street")
+        customer_user = User(email=f"c-{tag}@example.com", password_hash="x", full_name="Customer", role="CUSTOMER")
+        product = Product(name=f"Callback Test {tag}", price_paise=499_900, allows_online=True, allows_offline=False)
+        session.add_all([partner_user, partner, customer_user, product])
+        session.flush()
+        customer = Customer(user=customer_user, partner_id=partner.id, billing_address="1 Test Street")
+        session.add(customer)
+        session.flush()
+        order = Order(
+            customer_id=customer.id,
+            partner_id=partner.id,
+            client_order_id=uuid.uuid4(),
+            payment_mode="ONLINE",
+            status="PENDING_PAYMENT",
+            total_paise=499_900,
+            payment_reference=f"pay_{tag}",
+            items=[OrderItem(product_id=product.id, product_name=product.name, unit_price_paise=499_900, quantity=1)],
+        )
+        session.add(order)
+        session.commit()
+        ids = (order.id, customer.id, partner.id, customer_user.id, partner_user.id, product.id)
+
+    yield order
+
+    order_id, customer_id, partner_id, customer_user_id, partner_user_id, product_id = ids
+    with Session(concurrent_engine) as session:
+        invoice_ids = select(Invoice.id).where(Invoice.order_id == order_id)
+        session.execute(delete(CommissionEntry).where(CommissionEntry.invoice_id.in_(invoice_ids)))
+        session.execute(delete(InvoiceItem).where(InvoiceItem.invoice_id.in_(invoice_ids)))
+        session.execute(delete(Invoice).where(Invoice.order_id == order_id))
+        session.execute(delete(PaymentEvent).where(PaymentEvent.order_id == order_id))
+        session.execute(delete(AuditLog).where(AuditLog.entity_id == order_id))
+        session.execute(delete(OrderItem).where(OrderItem.order_id == order_id))
+        session.execute(delete(Order).where(Order.id == order_id))
+        session.execute(delete(Customer).where(Customer.id == customer_id))
+        session.execute(delete(Partner).where(Partner.id == partner_id))
+        session.execute(delete(User).where(User.id.in_([customer_user_id, partner_user_id])))
+        session.execute(delete(Product).where(Product.id == product_id))
+        session.execute(delete(DocumentCounter).where(DocumentCounter.period == PERIOD))
+        session.commit()
+
+
+def test_same_callback_many_times_at_once_gives_one_invoice_and_one_commission(
+    concurrent_engine: Engine, committed_partner_order: Order
+) -> None:
+    order = committed_partner_order
+    body = json.dumps(
+        {"event_id": f"evt_{uuid.uuid4().hex}", "payment_reference": order.payment_reference, "status": "SUCCEEDED"}
+    ).encode()
+    signature = sign(body, SECRET)
+    results: list[str] = []
+    lock = threading.Lock()
+
+    def deliver(_: int) -> None:
+        with Session(concurrent_engine) as session:
+            service = PaymentService(
+                session,
+                SqlOrderRepository(session),
+                SqlPaymentEventRepository(session),
+                billing_for(session),
+                SqlAuditRepository(session),
+                SECRET,
+            )
+            result = service.handle_callback(body, signature)
+            with lock:
+                results.append(result.result)
+
+    errors = run_together(DELIVERIES, deliver)
+
+    assert errors == []
+    assert sorted(results) == ["DUPLICATE"] * (DELIVERIES - 1) + ["PROCESSED"]
+    with Session(concurrent_engine) as session:
+        invoices = session.scalars(select(Invoice).where(Invoice.order_id == order.id)).all()
+        assert len(invoices) == 1
+        commissions = session.scalars(
+            select(CommissionEntry).where(CommissionEntry.invoice_id == invoices[0].id)
+        ).all()
+        assert [c.amount_paise for c in commissions] == [49_990]
+        events = session.scalars(select(PaymentEvent).where(PaymentEvent.order_id == order.id)).all()
+        assert len(events) == 1
+        assert session.get_one(Order, order.id).status == "PAID"
