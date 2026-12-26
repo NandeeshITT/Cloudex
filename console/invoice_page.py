@@ -1,12 +1,10 @@
 """An invoice drawn as one framed page, laid out like a printed invoice."""
 
-import textwrap
 from typing import Any
 
 from console.formatting import BoxStyle, current_style, format_rupees, format_time
+from console.pages import GAP, WIDTH, frame, wrap
 
-WIDTH = 64  # characters of content; with margins and frame, 70 in all
-GAP = 2  # spaces between columns
 SELLER = "Cloudex"  # the admin's company details aren't stored yet (they come with GST)
 
 
@@ -36,17 +34,10 @@ def invoice_page(invoice: dict[str, Any], style: BoxStyle | None = None) -> str:
     body.append("")
     body += _lines_table(invoice, s)
     body.append("")
-
-    frame = s.line * (WIDTH + 4)
-    return "\n".join(
-        [f"{s.top_left}{frame}{s.top_right}",
-         *(f"{s.side}  {line.ljust(WIDTH)}  {s.side}" for line in body),  # two-space margins
-         f"{s.bottom_left}{frame}{s.bottom_right}"]
-    )
+    return frame(body, s)
 
 
-def _wrap(text: str, width: int) -> list[str]:
-    return textwrap.wrap(text, width, break_long_words=True) or [""]
+_wrap = wrap
 
 
 def _side_by_side(left: list[str], right: list[str], left_width: int) -> list[str]:

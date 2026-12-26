@@ -13,8 +13,33 @@ BUSINESS_TIMEZONE = ZoneInfo("Asia/Kolkata")
 
 def format_time(iso_text: str) -> str:
     """"2026-12-26T08:35:00Z" -> "26 Dec 2026, 14:05" (Indian time)."""
-    moment = datetime.fromisoformat(iso_text.replace("Z", "+00:00"))
-    return moment.astimezone(BUSINESS_TIMEZONE).strftime("%d %b %Y, %H:%M")
+    return _local(iso_text).strftime("%d %b %Y, %H:%M")
+
+
+def format_date(iso_text: str) -> str:
+    """"2026-12-26T08:35:00Z" -> "26 Dec 2026" (Indian time)."""
+    return _local(iso_text).strftime("%d %b %Y")
+
+
+def _local(iso_text: str) -> datetime:
+    return datetime.fromisoformat(iso_text.replace("Z", "+00:00")).astimezone(BUSINESS_TIMEZONE)
+
+
+def current_month() -> str:
+    """This month in Indian time, e.g. "2026-12"."""
+    return datetime.now(BUSINESS_TIMEZONE).strftime("%Y-%m")
+
+
+def month_heading(month: str) -> tuple[str, str]:
+    """"2026-12" -> ("DECEMBER 2026", "1 Dec 2026 to 31 Dec 2026, Indian time")."""
+    year, number = int(month[:4]), int(month[5:])
+    first = datetime(year, number, 1)
+    following = datetime(year + 1, 1, 1) if number == 12 else datetime(year, number + 1, 1)
+    last_day = (following - first).days
+    return (
+        first.strftime("%B %Y").upper(),
+        f"1 {first:%b %Y} to {last_day} {first:%b %Y}, Indian time",
+    )
 
 
 def format_rupees(paise: int) -> str:
