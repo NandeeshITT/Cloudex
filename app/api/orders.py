@@ -1,0 +1,107 @@
+"""Order endpoints."""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Response, status
+
+from app.adapters.payment_gateway import FakePaymentGateway, PaymentGateway
+from app.adapters.security import CurrentUser
+from app.api.dependencies import CurrentUserDep, SessionDep, require_role
+from app.domain.enums import OrderStatus, Role
+from app.domain.numbering import format_order_number
+from app.repositories.audit import SqlAuditRepository
+from app.repositories.orders import OrderRow, SqlOrderRepository
+from app.repositories.partners import SqlCustomerRepository, SqlPartnerRepository
+from app.repositories.products import SqlProductRepository
+from app.schemas.orders import OrderCreate, OrderLineOut, OrderOut, OrderSummaryOut
+from app.services.orders import OrderService
+
+router = APIRouter(prefix="/api/orders", tags=["orders"])
+
+CustomerDep = Annotated[CurrentUser, Depends(require_role(Role.CUSTOMER))]
+
+
+def get_payment_gateway() -> PaymentGateway:
+    return FakePaymentGateway()
+
+
+def _service(
+    session: SessionDep, gateway: Annotated[PaymentGateway, Depends(get_payment_gateway)]
+) -> OrderService:
+    return OrderService(
+        session,
+        SqlOrderRepository(session),
+        SqlProductRepository(session),
+        SqlCustomerRepository(session),
+        SqlPartnerRepository(session),
+        gateway,
+        SqlAuditRepository(session),
+    )
+
+
+ServiceDep = Annotated[OrderService, Depends(_service)]
+
+
+def _summary(row: OrderRow) -> OrderSummaryOut:
+    order = row.order
+    return OrderSummaryOut(
+        id=order.id,
+        number=format_order_number(order.number),
+        status=order.status,
+        payment_mode=order.payment_mode,
+        total_paise=order.total_paise,
+        customer_name=row.customer_name,
+        partner_name=row.partner_name,
+        created_at=order.created_at,
+    )
+
+
+def _detail(row: OrderRow) -> OrderOut:
+    order = row.order
+    return OrderOut(
+        **_summary(row).model_dump(),
+        payment_reference=order.payment_reference,
+        updated_at=order.updated_at,
+        items=[
+            OrderLineOut(
+                product_id=item.product_id,
+                product_name=item.product_name,
+                unit_price_paise=item.unit_price_paise,
+                quantity=item.quantity,
+                line_total_paise=item.unit_price_paise * item.quantity,
+            )
+            for item in order.items
+        ],
+    )
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def place_order(
+    body: OrderCreate, customer: CustomerDep, service: ServiceDep, response: Response
+) -> OrderOut:
+    placed = service.place(customer, body)
+    if not placed.created:
+        response.status_code = status.HTTP_200_OK  # a retry: the original order
+    return _detail(placed.row)
+
+
+@router.get("")
+def list_orders(
+    user: CurrentUserDep,
+    service: ServiceDep,
+    status_filter: Annotated[OrderStatus | None, Query(alias="status")] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[OrderSummaryOut]:
+    return [_summary(row) for row in service.list(user, status_filter, limit, offset)]
+
+
+@router.get("/{order_id}")
+def get_order(order_id: uuid.UUID, user: CurrentUserDep, service: ServiceDep) -> OrderOut:
+    return _detail(service.get(user, order_id))
+
+
+@router.post("/{order_id}/cancel")
+def cancel_order(order_id: uuid.UUID, customer: CustomerDep, service: ServiceDep) -> OrderOut:
+    return _detail(service.cancel(customer, order_id))
