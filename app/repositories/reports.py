@@ -49,9 +49,13 @@ class ReportRepository(Protocol):
 
     def commission_all_time(self, partner_id: uuid.UUID) -> int: ...
 
-    def spend(self, customer_id: uuid.UUID) -> tuple[int, int]: ...
+    def spend(
+        self, customer_id: uuid.UUID, period: tuple[datetime, datetime] | None = None
+    ) -> tuple[int, int]: ...
 
-    def products_bought(self, customer_id: uuid.UUID) -> list[ProductRow]: ...
+    def products_bought(
+        self, customer_id: uuid.UUID, period: tuple[datetime, datetime] | None = None
+    ) -> list[ProductRow]: ...
 
 
 class SqlReportRepository:
@@ -106,17 +110,21 @@ class SqlReportRepository:
         )
         return int(self._session.scalar(query))
 
-    def spend(self, customer_id: uuid.UUID) -> tuple[int, int]:
-        """(number of invoices, total paid) for one customer, all time."""
+    def spend(
+        self, customer_id: uuid.UUID, period: tuple[datetime, datetime] | None = None
+    ) -> tuple[int, int]:
+        """(number of invoices, total paid) for one customer: all time, or within [start, end)."""
         query = (
             select(func.count(Invoice.id), func.coalesce(func.sum(Invoice.total_paise), 0))
             .join(Order, Order.id == Invoice.order_id)
             .where(Order.customer_id == customer_id)
         )
-        count, total = self._session.execute(query).one()
+        count, total = self._session.execute(_in_period(query, period)).one()
         return int(count), int(total)
 
-    def products_bought(self, customer_id: uuid.UUID) -> list[ProductRow]:
+    def products_bought(
+        self, customer_id: uuid.UUID, period: tuple[datetime, datetime] | None = None
+    ) -> list[ProductRow]:
         """Each product the customer has paid for, with the name from their latest invoice."""
         latest_name = func.array_agg(
             aggregate_order_by(InvoiceItem.product_name, Invoice.issued_at.desc())
@@ -127,8 +135,15 @@ class SqlReportRepository:
             .join(Invoice, Invoice.id == InvoiceItem.invoice_id)
             .join(Order, Order.id == Invoice.order_id)
             .where(Order.customer_id == customer_id)
-            .group_by(InvoiceItem.product_id)
-            .order_by(total.desc())
         )
+        query = _in_period(query, period).group_by(InvoiceItem.product_id).order_by(total.desc())
         return [ProductRow(pid, name, int(quantity), int(amount))
                 for pid, name, quantity, amount in self._session.execute(query)]
+
+
+def _in_period(query, period: tuple[datetime, datetime] | None):
+    """Only invoices issued in [start, end); no period means all time."""
+    if period is None:
+        return query
+    start, end = period
+    return query.where(Invoice.issued_at >= start, Invoice.issued_at < end)

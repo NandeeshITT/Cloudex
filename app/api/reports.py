@@ -52,6 +52,10 @@ def commission(
 
 @router.get("/spend")
 def spend(
-    user: Annotated[CurrentUser, Depends(require_role(Role.CUSTOMER))], service: ServiceDep
+    user: Annotated[CurrentUser, Depends(require_role(Role.CUSTOMER))],
+    service: ServiceDep,
+    month: Annotated[
+        str | None, Query(pattern=MONTH_PATTERN, description="Like 2026-12. Leave out for all time.")
+    ] = None,
 ) -> SpendReport:
-    return service.spend(user)
+    return service.spend(user, month)

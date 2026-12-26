@@ -55,6 +55,7 @@ class ProductSpend(BaseModel):
 
 
 class SpendReport(BaseModel):
+    month: str | None  # None: all time
     invoice_count: int
     total_spent_paise: int
     products: list[ProductSpend]

@@ -66,14 +66,19 @@ def commission_page(report: dict[str, Any], style: BoxStyle | None = None) -> st
 
 
 def spend_page(report: dict[str, Any], style: BoxStyle | None = None) -> str:
-    body = title("YOUR SPENDING")
+    month = report.get("month")
+    if month:
+        name, dates = month_heading(month)
+        body = title(f"YOUR SPENDING  {name}", dates)
+    else:
+        body = title("YOUR SPENDING  ALL TIME")
     body += label_values([
         ("Total spent", format_rupees(report["total_spent_paise"])),
         ("Invoices", str(report["invoice_count"])),
     ])
     body.append("")
     if not report["products"]:
-        body += ["Nothing bought yet.", ""]
+        body += ["Nothing bought in this month." if month else "Nothing bought yet.", ""]
         return frame(body, style)
     rows = [[p["product_name"], str(p["quantity"]), format_rupees(p["total_paise"])] for p in report["products"]]
     body += columns(["Product", "Qty", "Amount"], rows, style=style)

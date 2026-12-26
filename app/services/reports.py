@@ -102,13 +102,15 @@ class ReportService:
             ],
         )
 
-    def spend(self, actor: CurrentUser) -> SpendReport:
-        """A customer's own total spent and products bought, all time."""
+    def spend(self, actor: CurrentUser, month: str | None = None) -> SpendReport:
+        """A customer's own spending: all time, or one month (Indian time)."""
         customer = self._customers.get_by_user(actor.id)
         if customer is None:
             raise PermissionDeniedError("FORBIDDEN", "No customer record for this account")
-        count, total = self._reports.spend(customer.id)
+        period = month_bounds(month, self._timezone) if month else None
+        count, total = self._reports.spend(customer.id, period)
         return SpendReport(
+            month=month,
             invoice_count=count,
             total_spent_paise=total,
             products=[
@@ -118,6 +120,6 @@ class ReportService:
                     quantity=p.quantity,
                     total_paise=p.total_paise,
                 )
-                for p in self._reports.products_bought(customer.id)
+                for p in self._reports.products_bought(customer.id, period)
             ],
         )
