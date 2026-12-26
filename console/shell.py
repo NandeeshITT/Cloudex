@@ -3,6 +3,7 @@
 import cmd
 import difflib
 import getpass
+import re
 import shlex
 import uuid
 from collections.abc import Callable
@@ -11,9 +12,11 @@ from typing import Any
 
 from console.api import ApiClient, ApiError
 from console.invoice_page import invoice_page
+from console.report_pages import commission_page, revenue_page, spend_page
 from console.formatting import (
     EMPTY,
     box,
+    current_month,
     format_percent,
     format_rupees,
     format_time,
@@ -128,6 +131,17 @@ HELP_GROUPS = (
             HelpLine("invoice show", "The full invoice"),
         ),
         tip="Add a row number to skip the list, e.g. invoice show 2",
+    ),
+    HelpGroup(
+        "reports",
+        "Reports",
+        (
+            HelpLine("report revenue", "This month's revenue", ADMIN),
+            HelpLine("report revenue 2026-12", "Revenue for another month", ADMIN),
+            HelpLine("report commission", "Commission earned this month", ADMIN_OR_PARTNER),
+            HelpLine("report commission 2026-12", "Commission for another month", ADMIN_OR_PARTNER),
+            HelpLine("report spend", "What you have spent", CUSTOMER),
+        ),
     ),
     HelpGroup(
         "account",
@@ -257,6 +271,11 @@ class CloudexShell(cmd.Cmd):
             "invoice": {
                 "list": self._invoice_list,
                 "show": self._invoice_show,
+            },
+            "report": {
+                "revenue": self._report_revenue,
+                "commission": self._report_commission,
+                "spend": self._report_spend,
             },
         }[group]
 
@@ -777,6 +796,39 @@ class CloudexShell(cmd.Cmd):
         rejected = self.api.post(f"/api/orders/{order['id']}/reject", body)
         print(f"Rejected {rejected['number']}.")
 
+    # --- reports ---
+
+    def do_reports(self, arg: str) -> None:
+        # Reports have no list, so "reports" alone shows the report commands.
+        if not arg.strip():
+            self.do_help("reports")
+            return
+        self._plural("report", arg)
+
+    def do_report(self, arg: str) -> None:
+        self._dispatch("report", arg)
+
+    def _report_revenue(self, args: list[str]) -> None:
+        month = _month_from(args)
+        print(revenue_page(self.api.get("/api/reports/revenue", month=month)))
+
+    def _report_commission(self, args: list[str]) -> None:
+        month = _month_from(args)
+        params: dict[str, Any] = {"month": month}
+        if self._is_admin:
+            # Admins choose whose commission to see, by row number.
+            partner = self._pick(
+                [], lambda: self._last_partners, lambda: self._partner_list([]),
+                "partner rate 2", "partners",
+            )
+            params["partner_id"] = partner["id"]
+        print(commission_page(self.api.get("/api/reports/commission", **params)))
+
+    def _report_spend(self, args: list[str]) -> None:
+        if args:
+            raise ValueError("report spend covers all time and takes no month")
+        print(spend_page(self.api.get("/api/reports/spend")))
+
     # --- invoices ---
 
     def do_invoices(self, arg: str) -> None:
@@ -895,6 +947,15 @@ def _list_options(args: list[str], allow_status: bool) -> tuple[str | None, int]
             allowed = "--status or --page" if allow_status else "--page"
             raise ValueError(f"Unknown option '{option}'. Use {allowed}.")
     return status, page
+
+
+def _month_from(args: list[str]) -> str:
+    """The month given, like 2026-12, or this month (Indian time) if none."""
+    if not args:
+        return current_month()
+    if len(args) > 1 or not re.match(r"^\d{4}-(0[1-9]|1[0-2])$", args[0]):
+        raise ValueError("Use a month like 2026-12.")
+    return args[0]
 
 
 def _ask_simulated_result() -> str:

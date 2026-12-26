@@ -1,0 +1,134 @@
+"""Report queries: sums and counts done by PostgreSQL, not in Python.
+
+PostgreSQL returns SUM of a bigint column as numeric (a Decimal in Python), so
+every total is turned back into an int: money stays whole paise everywhere.
+"""
+
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Protocol
+
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import aggregate_order_by
+from sqlalchemy.orm import Session
+
+from app.db.models import CommissionEntry, Invoice, InvoiceItem, Order, Partner, User
+
+
+@dataclass(frozen=True)
+class SalesRow:
+    partner_id: uuid.UUID | None  # None: direct sales
+    partner_name: str | None
+    invoice_count: int
+    total_paise: int
+    commission_paise: int
+
+
+@dataclass(frozen=True)
+class CommissionRow:
+    invoice_number: str
+    issued_at: datetime
+    invoice_total_paise: int
+    commission_bps: int
+    amount_paise: int
+
+
+@dataclass(frozen=True)
+class ProductRow:
+    product_id: uuid.UUID
+    product_name: str
+    quantity: int
+    total_paise: int
+
+
+class ReportRepository(Protocol):
+    def sales_by_partner(self, start: datetime, end: datetime) -> list[SalesRow]: ...
+
+    def commission_entries(self, partner_id: uuid.UUID, start: datetime, end: datetime) -> list[CommissionRow]: ...
+
+    def commission_all_time(self, partner_id: uuid.UUID) -> int: ...
+
+    def spend(self, customer_id: uuid.UUID) -> tuple[int, int]: ...
+
+    def products_bought(self, customer_id: uuid.UUID) -> list[ProductRow]: ...
+
+
+class SqlReportRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def sales_by_partner(self, start: datetime, end: datetime) -> list[SalesRow]:
+        """Invoices issued in [start, end), one row per partner and one for direct sales."""
+        partner_user = User
+        query = (
+            select(
+                Order.partner_id,
+                partner_user.full_name,
+                func.count(Invoice.id),
+                func.coalesce(func.sum(Invoice.total_paise), 0),
+                func.coalesce(func.sum(CommissionEntry.amount_paise), 0),
+            )
+            .join(Order, Order.id == Invoice.order_id)
+            .outerjoin(CommissionEntry, CommissionEntry.invoice_id == Invoice.id)
+            .outerjoin(Partner, Partner.id == Order.partner_id)
+            .outerjoin(partner_user, partner_user.id == Partner.user_id)
+            .where(Invoice.issued_at >= start, Invoice.issued_at < end)
+            .group_by(Order.partner_id, partner_user.full_name)
+            .order_by(partner_user.full_name.nulls_first())
+        )
+        return [SalesRow(pid, name, int(count), int(total), int(commission))
+                for pid, name, count, total, commission in self._session.execute(query)]
+
+    def commission_entries(self, partner_id: uuid.UUID, start: datetime, end: datetime) -> list[CommissionRow]:
+        query = (
+            select(
+                Invoice.number,
+                Invoice.issued_at,
+                Invoice.total_paise,
+                CommissionEntry.commission_bps,
+                CommissionEntry.amount_paise,
+            )
+            .join(Invoice, Invoice.id == CommissionEntry.invoice_id)
+            .where(
+                CommissionEntry.partner_id == partner_id,
+                CommissionEntry.created_at >= start,
+                CommissionEntry.created_at < end,
+            )
+            .order_by(CommissionEntry.created_at, Invoice.number)
+        )
+        return [CommissionRow(*row) for row in self._session.execute(query)]
+
+    def commission_all_time(self, partner_id: uuid.UUID) -> int:
+        """Partner earnings are simply the sum of their ledger entries."""
+        query = select(func.coalesce(func.sum(CommissionEntry.amount_paise), 0)).where(
+            CommissionEntry.partner_id == partner_id
+        )
+        return int(self._session.scalar(query))
+
+    def spend(self, customer_id: uuid.UUID) -> tuple[int, int]:
+        """(number of invoices, total paid) for one customer, all time."""
+        query = (
+            select(func.count(Invoice.id), func.coalesce(func.sum(Invoice.total_paise), 0))
+            .join(Order, Order.id == Invoice.order_id)
+            .where(Order.customer_id == customer_id)
+        )
+        count, total = self._session.execute(query).one()
+        return int(count), int(total)
+
+    def products_bought(self, customer_id: uuid.UUID) -> list[ProductRow]:
+        """Each product the customer has paid for, with the name from their latest invoice."""
+        latest_name = func.array_agg(
+            aggregate_order_by(InvoiceItem.product_name, Invoice.issued_at.desc())
+        )[1]
+        total = func.sum(InvoiceItem.line_total_paise)
+        query = (
+            select(InvoiceItem.product_id, latest_name, func.sum(InvoiceItem.quantity), total)
+            .join(Invoice, Invoice.id == InvoiceItem.invoice_id)
+            .join(Order, Order.id == Invoice.order_id)
+            .where(Order.customer_id == customer_id)
+            .group_by(InvoiceItem.product_id)
+            .order_by(total.desc())
+        )
+        return [ProductRow(pid, name, int(quantity), int(amount))
+                for pid, name, quantity, amount in self._session.execute(query)]
