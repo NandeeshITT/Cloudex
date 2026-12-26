@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     jwt_secret: SecretStr = Field(min_length=32)
     jwt_expiry_minutes: int = Field(default=60, gt=0)
 
+    # Shared with the payment gateway: proves a callback really came from it.
+    payment_webhook_secret: SecretStr = Field(min_length=32)
+    # The simulation endpoint that stands in for a real gateway. Off in production.
+    fake_gateway_enabled: bool = True
+
 
 @lru_cache
 def get_settings() -> Settings:

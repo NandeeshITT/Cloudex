@@ -70,7 +70,7 @@ def posted_orders(server: FakeServer) -> list[dict]:
 
 def test_place_combines_repeats_asks_for_mode_and_confirms(monkeypatch, capsys) -> None:
     shell, server = shell_as("CUSTOMER")
-    asked = type_in(monkeypatch, ["1", "2", "1", "", "", "offline", "y"])
+    asked = type_in(monkeypatch, ["1", "2", "1", "", "", "offline", "y", "n"])
 
     shell.onecmd("order place")
 
@@ -83,7 +83,7 @@ def test_place_combines_repeats_asks_for_mode_and_confirms(monkeypatch, capsys) 
 
 def test_only_common_mode_is_chosen_automatically(monkeypatch, capsys) -> None:
     shell, server = shell_as("CUSTOMER")
-    asked = type_in(monkeypatch, ["1", "", "2", "", "", "y"])
+    asked = type_in(monkeypatch, ["1", "", "2", "", "", "y", "n"])
 
     shell.onecmd("order place")
 
@@ -114,7 +114,7 @@ def test_answering_no_orders_nothing(monkeypatch, capsys) -> None:
 
 def test_bad_answers_are_asked_again(monkeypatch, capsys) -> None:
     shell, server = shell_as("CUSTOMER")
-    type_in(monkeypatch, ["9", "abc", "1", "0", "101", "5", "", "cash", "online", "y"])
+    type_in(monkeypatch, ["9", "abc", "1", "0", "101", "5", "", "cash", "online", "y", "n"])
 
     shell.onecmd("order place")
 
@@ -127,7 +127,7 @@ def test_bad_answers_are_asked_again(monkeypatch, capsys) -> None:
 
 def test_dropped_connection_retries_once_with_the_same_order_key(monkeypatch, capsys) -> None:
     shell, server = shell_as("CUSTOMER", FakeServer(fail_first_post=True))
-    type_in(monkeypatch, ["1", "", "", "online", "y"])
+    type_in(monkeypatch, ["1", "", "", "online", "y", "n"])
 
     shell.onecmd("order place")
 
@@ -139,7 +139,7 @@ def test_dropped_connection_retries_once_with_the_same_order_key(monkeypatch, ca
 
 def test_summary_shows_lines_and_total(monkeypatch, capsys) -> None:
     shell, _ = shell_as("CUSTOMER")
-    type_in(monkeypatch, ["1", "2", "2", "", "", "y"])
+    type_in(monkeypatch, ["1", "2", "2", "", "", "y", "n"])
 
     shell.onecmd("order place")
 
@@ -266,6 +266,6 @@ def test_help_shows_place_and_cancel_only_to_customers(capsys) -> None:
     admin.onecmd("help")
     admin_out = capsys.readouterr().out
 
-    assert "list, place, show, cancel" in customer_out
+    assert "list, place, show, pay, cancel" in customer_out
     orders_line = next(line for line in admin_out.splitlines() if "orders" in line)
     assert orders_line.split("orders", 1)[1].strip(" │|") == "list, show"

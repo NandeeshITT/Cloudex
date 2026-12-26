@@ -10,7 +10,7 @@ from app.adapters.payment_gateway import PaymentGateway
 from app.adapters.security import CurrentUser
 from app.db.errors import broken_constraint
 from app.db.models import Order, OrderItem, Product
-from app.domain.enums import AuditAction, OrderStatus, PaymentMode, Role
+from app.domain.enums import AuditAction, OrderStatus, PaymentMode
 from app.domain.errors import (
     ConflictError,
     NotFoundError,
@@ -29,6 +29,7 @@ from app.repositories.orders import OrderRepository, OrderRow, OrderScope
 from app.repositories.partners import CustomerRepository, PartnerRepository
 from app.repositories.products import ProductRepository
 from app.schemas.orders import OrderCreate
+from app.services.scope import scope_for
 
 UNIQUE_CLIENT_ORDER = "uq_orders_customer_id_client_order_id"
 
@@ -213,18 +214,7 @@ class OrderService:
     # --- helpers ---
 
     def _scope(self, actor: CurrentUser) -> OrderScope:
-        """What this caller may see, decided only by their token."""
-        if actor.role is Role.ADMIN:
-            return OrderScope()
-        if actor.role is Role.PARTNER:
-            partner = self._partners.get_by_user(actor.id)
-            if partner is None:
-                raise PermissionDeniedError("FORBIDDEN", "No partner record for this account")
-            return OrderScope(partner_id=partner.id)
-        customer = self._customers.get_by_user(actor.id)
-        if customer is None:
-            raise PermissionDeniedError("FORBIDDEN", "No customer record for this account")
-        return OrderScope(customer_id=customer.id)
+        return scope_for(actor, self._customers, self._partners)
 
     def _placed(self, order_id: uuid.UUID, actor: CurrentUser, created: bool) -> PlacedOrder:
         return PlacedOrder(row=self.get(actor, order_id), created=created)
