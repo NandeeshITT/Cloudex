@@ -80,6 +80,17 @@ def test_nothing_bought_yet() -> None:
     assert "Nothing bought yet." in spend_page({"invoice_count": 0, "total_spent_paise": 0, "products": []}, ASCII)
 
 
+def test_monthly_spend_page_names_the_month() -> None:
+    empty_month = {"month": "2026-12", "invoice_count": 0, "total_spent_paise": 0, "products": []}
+
+    page = spend_page(empty_month, ASCII)
+
+    assert "YOUR SPENDING  DECEMBER 2026" in page
+    assert "1 Dec 2026 to 31 Dec 2026, Indian time" in page
+    assert "Nothing bought in this month." in page
+    assert all(len(line) == 70 for line in page.splitlines())
+
+
 def test_long_partner_name_wraps_inside_its_column() -> None:
     long_name = "North Eastern Cloud Resellers and Managed Services Private Limited"
     report = REVENUE | {"partners": [REVENUE["partners"][0] | {"partner_name": long_name}]}
@@ -102,7 +113,7 @@ class FakeServer:
         answers = {
             "/api/reports/revenue": REVENUE,
             "/api/reports/commission": COMMISSION,
-            "/api/reports/spend": SPEND,
+            "/api/reports/spend": SPEND | {"month": request.url.params.get("month")},
             "/api/partners": PARTNERS,
         }
         return httpx.Response(200, json=answers[request.url.path])
@@ -161,16 +172,33 @@ def test_admin_chooses_a_partner_for_commission(monkeypatch) -> None:
     assert server.sent[-1] == ("/api/reports/commission", {"month": "2026-12", "partner_id": "p1"})
 
 
-def test_spend_takes_no_month(capsys) -> None:
+def test_spend_without_a_month_is_all_time(capsys) -> None:
     shell, server = shell_as("CUSTOMER")
 
     shell.onecmd("report spend")
-    shell.onecmd("report spend 2026-12")
 
+    assert server.sent == [("/api/reports/spend", {})]
+    assert "YOUR SPENDING  ALL TIME" in capsys.readouterr().out
+
+
+def test_spend_for_a_month(capsys) -> None:
+    shell, server = shell_as("CUSTOMER")
+
+    shell.onecmd("report spend 2026-11")
+
+    assert server.sent == [("/api/reports/spend", {"month": "2026-11"})]
     out = capsys.readouterr().out
-    assert "YOUR SPENDING" in out
-    assert "report spend covers all time" in out
-    assert len(server.sent) == 1
+    assert "YOUR SPENDING  NOVEMBER 2026" in out
+    assert "1 Nov 2026 to 30 Nov 2026, Indian time" in out
+
+
+def test_spend_with_a_bad_month_explains_itself(capsys) -> None:
+    shell, server = shell_as("CUSTOMER")
+
+    shell.onecmd("report spend 2026-13")
+
+    assert "Use a month like 2026-12." in capsys.readouterr().out
+    assert server.sent == []
 
 
 def test_reports_alone_shows_the_report_commands(capsys) -> None:

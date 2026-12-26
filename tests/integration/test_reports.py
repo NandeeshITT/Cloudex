@@ -225,7 +225,46 @@ def test_renamed_product_shows_its_latest_name(client, admin, new_customer, new_
 def test_new_customer_has_spent_nothing(client, new_customer) -> None:
     report = client.get("/api/reports/spend", headers=new_customer()[1]).json()
 
-    assert report == {"invoice_count": 0, "total_spent_paise": 0, "products": []}
+    assert report == {"month": None, "invoice_count": 0, "total_spent_paise": 0, "products": []}
+
+
+def test_monthly_spend_counts_only_that_month(client, new_customer, new_product, sale) -> None:
+    _, customer = new_customer()
+    backup = new_product(name="Cloud Backup", price_paise=100_000)
+    mail = new_product(name="Email Hosting", price_paise=20_000)
+    sale(customer, 0, MID_DECEMBER, quantity=2, product=backup)
+    sale(customer, 0, LAST_MINUTE_OF_DECEMBER_IST, quantity=1, product=mail)
+    sale(customer, 0, HALF_PAST_MIDNIGHT_1_JAN_IST, quantity=1, product=backup)  # January
+
+    december = client.get("/api/reports/spend?month=2030-12", headers=customer).json()
+    january = client.get("/api/reports/spend?month=2031-01", headers=customer).json()
+    all_time = client.get("/api/reports/spend", headers=customer).json()
+
+    assert december["month"] == "2030-12"
+    assert (december["invoice_count"], december["total_spent_paise"]) == (2, 220_000)
+    assert [(p["product_name"], p["quantity"]) for p in december["products"]] == [
+        ("Cloud Backup", 2), ("Email Hosting", 1),
+    ]
+    # 00:30 IST on 1 January is still 31 December in UTC, but it belongs to January.
+    assert (january["invoice_count"], january["total_spent_paise"]) == (1, 100_000)
+    assert (all_time["invoice_count"], all_time["total_spent_paise"]) == (3, 320_000)
+
+
+def test_monthly_spend_is_still_only_your_own(client, new_customer, new_product, sale) -> None:
+    _, customer = new_customer()
+    _, someone_else = new_customer()
+    sale(someone_else, 100_000, MID_DECEMBER)
+
+    report = client.get("/api/reports/spend?month=2030-12", headers=customer).json()
+
+    assert (report["invoice_count"], report["total_spent_paise"]) == (0, 0)
+
+
+@pytest.mark.parametrize("month", ["2030-13", "Dec", "2030/12"])
+def test_monthly_spend_month_must_look_like_yyyy_mm(client, new_customer, month: str) -> None:
+    response = client.get(f"/api/reports/spend?month={month}", headers=new_customer()[1])
+
+    assert response.status_code == 422
 
 
 def test_only_customers_have_a_spend_report(client, admin, new_partner) -> None:

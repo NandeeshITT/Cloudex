@@ -825,9 +825,9 @@ class CloudexShell(cmd.Cmd):
         print(commission_page(self.api.get("/api/reports/commission", **params)))
 
     def _report_spend(self, args: list[str]) -> None:
-        if args:
-            raise ValueError("report spend covers all time and takes no month")
-        print(spend_page(self.api.get("/api/reports/spend")))
+        # No month: all time. A month, like 2026-11: just that month.
+        params = {"month": _month_from(args)} if args else {}
+        print(spend_page(self.api.get("/api/reports/spend", **params)))
 
     # --- invoices ---
 
