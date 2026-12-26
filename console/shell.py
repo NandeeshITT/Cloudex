@@ -4,6 +4,7 @@ import cmd
 import difflib
 import getpass
 import shlex
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -14,6 +15,7 @@ from console.formatting import (
     box,
     format_percent,
     format_rupees,
+    format_time,
     parse_percent,
     parse_rupees,
     table,
@@ -21,12 +23,25 @@ from console.formatting import (
 
 MODES = {"online": ["ONLINE"], "offline": ["OFFLINE"], "both": ["ONLINE", "OFFLINE"]}
 ADDRESS_WIDTH = 30  # longer addresses wrap onto extra lines in tables
+PAGE_SIZE = 50  # orders per page
+MAX_QUANTITY = 100
+
+# Order statuses in plain words for tables.
+STATUS_WORDS = {
+    "PENDING_PAYMENT": "waiting for payment",
+    "PENDING_APPROVAL": "waiting for approval",
+    "PAID": "paid",
+    "FAILED": "payment failed",
+    "REJECTED": "rejected",
+    "CANCELLED": "cancelled",
+}
 
 # --- Help: grouped, and showing each user only the commands their role can use ---
 
 EVERYONE = frozenset({"ADMIN", "PARTNER", "CUSTOMER"})
 ADMIN = frozenset({"ADMIN"})
 ADMIN_OR_PARTNER = frozenset({"ADMIN", "PARTNER"})
+CUSTOMER = frozenset({"CUSTOMER"})
 
 
 @dataclass(frozen=True)
@@ -88,6 +103,19 @@ HELP_GROUPS = (
         ),
     ),
     HelpGroup(
+        "orders",
+        "Orders",
+        (
+            HelpLine("order list", "Orders you can see, newest first"),
+            HelpLine("order list --status pending_approval", "Only orders with that status"),
+            HelpLine("order list --page 2", "Older orders"),
+            HelpLine("order place", "Place an order", CUSTOMER),
+            HelpLine("order show", "Order details"),
+            HelpLine("order cancel", "Cancel an unpaid order", CUSTOMER),
+        ),
+        tip="Add a row number to skip the list, e.g. order show 2",
+    ),
+    HelpGroup(
         "account",
         "Account",
         (HelpLine("logout"), HelpLine("exit")),
@@ -109,6 +137,7 @@ class CloudexShell(cmd.Cmd):
         # The last list of each kind, so users can say "row 2" instead of typing an ID.
         self._last_products: list[dict[str, Any]] = []
         self._last_partners: list[dict[str, Any]] = []
+        self._last_orders: list[dict[str, Any]] = []
         self.intro = box("Cloudex", ["Billing and reseller console", "Type 'help' to begin"])
         self._update_prompt()
 
@@ -201,6 +230,12 @@ class CloudexShell(cmd.Cmd):
                 "list": self._customer_list,
                 "add": self._customer_add,
             },
+            "order": {
+                "list": self._order_list,
+                "place": self._order_place,
+                "show": self._order_show,
+                "cancel": self._order_cancel,
+            },
         }[group]
 
     def _dispatch(self, group: str, arg: str) -> None:
@@ -245,6 +280,7 @@ class CloudexShell(cmd.Cmd):
         self.api.logout()
         self._last_products = []
         self._last_partners = []
+        self._last_orders = []
         print("Logged out.")
 
     def do_exit(self, arg: str) -> bool:
@@ -501,11 +537,201 @@ class CloudexShell(cmd.Cmd):
             raise ValueError(f"Choose a partner between 1 and {len(self._last_partners)}, or press Enter.")
         return self._last_partners[int(answer) - 1]
 
+    # --- orders ---
+
+    def do_orders(self, arg: str) -> None:
+        self._plural("order", arg)
+
+    def do_order(self, arg: str) -> None:
+        self._dispatch("order", arg)
+
+    def _order_list(self, args: list[str]) -> None:
+        status, page = _order_list_options(args)
+        params: dict[str, Any] = {"limit": PAGE_SIZE, "offset": (page - 1) * PAGE_SIZE}
+        if status:
+            params["status"] = status
+        orders = self.api.get("/api/orders", **params)
+        self._last_orders = orders
+        if not orders:
+            print(f"No orders with status {args[args.index('--status') + 1].lower()}." if status else "No orders.")
+            return
+        # Customers see only their own orders, so the Customer column is for admins and partners.
+        headers = [
+            "#", "Order", "Placed",
+            *([] if self.api.role == "CUSTOMER" else ["Customer"]),
+            *(["Partner"] if self._is_admin else []),
+            "Status", "Payment", "Total",
+        ]
+        rows = [
+            [
+                str(number),
+                o["number"],
+                format_time(o["created_at"]),
+                *([] if self.api.role == "CUSTOMER" else [o["customer_name"]]),
+                *([o["partner_name"] or EMPTY] if self._is_admin else []),
+                STATUS_WORDS[o["status"]],
+                o["payment_mode"].lower(),
+                format_rupees(o["total_paise"]),
+            ]
+            for number, o in enumerate(orders, start=1)
+        ]
+        print(table(headers, rows, right_align=frozenset({0, len(headers) - 1})))
+        first = (page - 1) * PAGE_SIZE + 1
+        if len(orders) == PAGE_SIZE:
+            print(f"Showing orders {first}-{first + PAGE_SIZE - 1}. "
+                  f"Type 'order list --page {page + 1}' for older ones.")
+
+    def _pick_order(self, args: list[str]) -> dict[str, Any]:
+        return self._pick(
+            args, lambda: self._last_orders, lambda: self._order_list([]), "order show 2", "orders"
+        )
+
+    def _order_show(self, args: list[str]) -> None:
+        order = self.api.get(f"/api/orders/{self._pick_order(args)['id']}")
+        payment = order["payment_mode"].lower()
+        if order["payment_reference"]:
+            payment += f" (reference {order['payment_reference']})"
+        details = [
+            ("Status", STATUS_WORDS[order["status"]]),
+            ("Placed", format_time(order["created_at"])),
+            ("Payment", payment),
+        ]
+        if self.api.role != "CUSTOMER":
+            details.append(("Customer", order["customer_name"]))
+        if self._is_admin:
+            details.append(("Partner", order["partner_name"] or EMPTY))
+        print(box(order["number"], _two_columns(details)))
+        print(_order_lines_table(
+            [(i["product_name"], i["quantity"], i["unit_price_paise"]) for i in order["items"]]
+        ))
+
+    def _order_place(self, args: list[str]) -> None:
+        self._product_list([])
+        products = self._last_products
+        if not products:
+            return
+        print('New order (press Enter at "Product number" when you are done)')
+        quantities: dict[str, int] = {}  # product id -> quantity; repeats are added together
+        while True:
+            choice = input("  Product number: ").strip()
+            if not choice:
+                break
+            if not choice.isdigit() or not 1 <= int(choice) <= len(products):
+                print(f"  Choose a product between 1 and {len(products)}.")
+                continue
+            product = products[int(choice) - 1]
+            quantities[product["id"]] = quantities.get(product["id"], 0) + _ask_quantity()
+        if not quantities:
+            print("No products chosen. Nothing was ordered.")
+            return
+
+        chosen = [p for p in products if p["id"] in quantities]
+        mode = _choose_payment_mode(chosen)
+        if mode is None:
+            return
+        print(f"Order summary (payment: {mode.lower()})")
+        print(_order_lines_table(
+            [(p["name"], quantities[p["id"]], p["price_paise"]) for p in chosen]
+        ))
+        if not _confirm("Place this order?"):
+            print("Nothing was ordered.")
+            return
+
+        body = {
+            # One key per order: if the request is sent again, the server returns the same order.
+            "client_order_id": str(uuid.uuid4()),
+            "payment_mode": mode,
+            "items": [{"product_id": pid, "quantity": qty} for pid, qty in quantities.items()],
+        }
+        try:
+            order = self.api.post("/api/orders", body)
+        except ApiError as error:
+            if error.code != "SERVER_UNREACHABLE":
+                raise
+            print("Connection lost. Trying once more with the same order key...")
+            order = self.api.post("/api/orders", body)
+        print(f"Placed {order['number']}: {format_rupees(order['total_paise'])}, "
+              f"{STATUS_WORDS[order['status']]}")
+
+    def _order_cancel(self, args: list[str]) -> None:
+        order = self._pick_order(args)
+        if not _confirm(f"Cancel {order['number']} ({format_rupees(order['total_paise'])})?"):
+            print("Nothing was changed.")
+            return
+        cancelled = self.api.post(f"/api/orders/{order['id']}/cancel")
+        print(f"Cancelled {cancelled['number']}")
+
 
 def _did_you_mean(word: str, choices: list[str], prefix: str = "") -> str:
     """" Did you mean: partner add" for a near miss, or "" if nothing is close."""
     close = difflib.get_close_matches(word, choices, n=1, cutoff=0.6)
     return f" Did you mean: {prefix}{close[0]}" if close else ""
+
+
+def _order_lines_table(lines: list[tuple[str, int, int]]) -> str:
+    """Product, quantity, price, amount and a total row. Used by the summary and by order show."""
+    rows = [
+        [name, str(quantity), format_rupees(price), format_rupees(price * quantity)]
+        for name, quantity, price in lines
+    ]
+    total = sum(price * quantity for _, quantity, price in lines)
+    rows.append(["Total", "", "", format_rupees(total)])
+    return table(
+        ["Product", "Qty", "Price", "Amount"], rows,
+        right_align=frozenset({1, 2, 3}), max_width={0: 40},
+    )
+
+
+def _confirm(question: str) -> bool:
+    """Ask a yes/no question; only y or yes counts as yes."""
+    return input(f"{question} (y/n): ").strip().lower() in {"y", "yes"}
+
+
+def _ask_quantity() -> int:
+    """Ask until a whole number from 1 to the maximum is given. Enter means 1."""
+    while True:
+        text = input("  Quantity [1]: ").strip() or "1"
+        if text.isdigit() and 1 <= int(text) <= MAX_QUANTITY:
+            return int(text)
+        print(f"  Enter a whole number from 1 to {MAX_QUANTITY}.")
+
+
+def _choose_payment_mode(products: list[dict[str, Any]]) -> str | None:
+    """Offer only the modes every chosen product allows. None: there is no such mode."""
+    common = set.intersection(*(set(p["payment_modes"]) for p in products))
+    if not common:
+        print("These products have no payment mode in common. Place separate orders.")
+        return None
+    if len(common) == 1:
+        [mode] = common
+        print(f"  Payment: {mode.lower()} (the only option for these products)")
+        return mode
+    while True:
+        answer = input("  Payment, online/offline: ").strip().upper()
+        if answer in common:
+            return answer
+        print("  Type online or offline.")
+
+
+def _order_list_options(args: list[str]) -> tuple[str | None, int]:
+    """Read --status <name> and --page <n>."""
+    status, page = None, 1
+    rest = list(args)
+    while rest:
+        option = rest.pop(0).lower()
+        value = rest.pop(0) if rest else ""
+        if option == "--status":
+            status = value.upper()
+            if status not in STATUS_WORDS:
+                names = ", ".join(name.lower() for name in STATUS_WORDS)
+                raise ValueError(f"Unknown status '{value}'. Use one of: {names}")
+        elif option == "--page":
+            if not value.isdigit() or int(value) < 1:
+                raise ValueError("Page must be a number from 1, for example: order list --page 2")
+            page = int(value)
+        else:
+            raise ValueError(f"Unknown option '{option}'. Use --status or --page.")
+    return status, page
 
 
 def _new_password() -> str:
