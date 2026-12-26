@@ -268,4 +268,4 @@ def test_help_shows_place_and_cancel_only_to_customers(capsys) -> None:
 
     assert "list, place, show, pay, cancel" in customer_out
     orders_line = next(line for line in admin_out.splitlines() if "orders" in line)
-    assert orders_line.split("orders", 1)[1].strip(" │|") == "list, show"
+    assert orders_line.split("orders", 1)[1].strip(" │|") == "list, show, approve, reject"
