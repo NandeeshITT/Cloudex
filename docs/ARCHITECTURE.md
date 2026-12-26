@@ -1,6 +1,6 @@
 # Cloudex architecture
 
-This document explains how Cloudex is built, how it keeps money and records correct, the trade-offs that were made, and what a second phase would add.
+This document explains how Cloudex is built, how it keeps money and records correct, the trade-offs that were made, and the future enhancements.
 
 ## 1. The big picture
 
@@ -127,9 +127,9 @@ Timestamps are stored in UTC. Report months and invoice financial years are comp
 Cancelling, paying and approving all lock the order row first. If a customer cancels while the admin approves, one waits for the other and then gets a clear message.
 
 
-## 5. Phase 2
+## 5. Future enhancements
 
-Features deliberately left out of Phase 1, in rough priority order:
+Features deliberately left out of the current version, in rough priority order:
 
 1. **Refunds and credit notes**: a `PAID -> REFUNDED` transition, a credit note referring to the original invoice, a negative commission entry, revenue net of credit notes, partial refunds. The schema leaves room for this (the ledger and the document counters already support new document types).
 2. **Several payment attempts per order**: keep the order open after a failed attempt, instead of failing it.
