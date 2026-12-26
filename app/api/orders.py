@@ -7,14 +7,22 @@ from fastapi import APIRouter, Depends, Query, Response, status
 
 from app.adapters.payment_gateway import FakePaymentGateway, PaymentGateway
 from app.adapters.security import CurrentUser
-from app.api.dependencies import CurrentUserDep, SessionDep, require_role
+from app.api.dependencies import AdminDep, BillingDep, CurrentUserDep, SessionDep, require_role
 from app.domain.enums import OrderStatus, Role
 from app.domain.numbering import format_order_number
 from app.repositories.audit import SqlAuditRepository
 from app.repositories.orders import OrderRow, SqlOrderRepository
 from app.repositories.partners import SqlCustomerRepository, SqlPartnerRepository
 from app.repositories.products import SqlProductRepository
-from app.schemas.orders import OrderCreate, OrderLineOut, OrderOut, OrderSummaryOut
+from app.schemas.orders import (
+    OrderApprovedOut,
+    OrderCreate,
+    OrderLineOut,
+    OrderOut,
+    OrderSummaryOut,
+    RejectRequest,
+)
+from app.services.approvals import ApprovalService
 from app.services.orders import OrderService
 
 router = APIRouter(prefix="/api/orders", tags=["orders"])
@@ -105,3 +113,28 @@ def get_order(order_id: uuid.UUID, user: CurrentUserDep, service: ServiceDep) ->
 @router.post("/{order_id}/cancel")
 def cancel_order(order_id: uuid.UUID, customer: CustomerDep, service: ServiceDep) -> OrderOut:
     return _detail(service.cancel(customer, order_id))
+
+
+def _approvals(session: SessionDep, billing: BillingDep) -> ApprovalService:
+    return ApprovalService(session, SqlOrderRepository(session), billing, SqlAuditRepository(session))
+
+
+ApprovalsDep = Annotated[ApprovalService, Depends(_approvals)]
+
+
+@router.post("/{order_id}/approve")
+def approve_order(order_id: uuid.UUID, admin: AdminDep, approvals: ApprovalsDep) -> OrderApprovedOut:
+    """Offline payment received: the order is paid and invoiced."""
+    row, invoice_number = approvals.approve(admin, order_id)
+    return OrderApprovedOut(**_detail(row).model_dump(), invoice_number=invoice_number)
+
+
+@router.post("/{order_id}/reject")
+def reject_order(
+    order_id: uuid.UUID,
+    admin: AdminDep,
+    approvals: ApprovalsDep,
+    body: RejectRequest | None = None,
+) -> OrderOut:
+    """Offline payment not received: the order is rejected, with an optional reason."""
+    return _detail(approvals.reject(admin, order_id, body.reason if body else None))
