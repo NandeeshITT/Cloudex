@@ -173,14 +173,31 @@ class CloudexShell(cmd.Cmd):
     # --- plumbing ---
 
     def onecmd(self, line: str) -> bool:
-        """Run one command, printing API errors instead of crashing."""
+        """Run one command. Whatever goes wrong, report it and stay at the prompt."""
         try:
             return super().onecmd(line)
         except ApiError as error:
-            print(f"Error [{error.code}]: {error.message}")
+            if error.code == "NOT_AUTHENTICATED" and self.api.role is not None:
+                # The login token ran out (60 minutes): forget it, so the prompt is honest.
+                self._forget_login()
+                print("Your session has expired. Please log in again.")
+            else:
+                print(f"Error [{error.code}]: {error.message}")
         except ValueError as error:
             print(f"Error: {error}")
+        except (EOFError, KeyboardInterrupt):
+            # Ctrl+Z or Ctrl+C while answering a question: stop this command only.
+            print("\nCancelled.")
+        except Exception as error:  # a safety net, so a bug never throws the user out
+            print(f"Something went wrong in the console ({type(error).__name__}). Please try again.")
         return False
+
+    def _forget_login(self) -> None:
+        self.api.logout()
+        self._last_products = []
+        self._last_partners = []
+        self._last_orders = []
+        self._last_invoices = []
 
     def postcmd(self, stop: bool, line: str) -> bool:
         self._update_prompt()
@@ -318,11 +335,7 @@ class CloudexShell(cmd.Cmd):
         print(f"Logged in as {self.api.role.lower()}. Type 'help' to see your commands.")
 
     def do_logout(self, arg: str) -> None:
-        self.api.logout()
-        self._last_products = []
-        self._last_partners = []
-        self._last_orders = []
-        self._last_invoices = []
+        self._forget_login()
         print("Logged out.")
 
     def do_exit(self, arg: str) -> bool:

@@ -88,3 +88,48 @@ def test_unexpected_error_hides_details(client: TestClient) -> None:
     assert response.status_code == 500
     assert response.json()["error"]["code"] == "INTERNAL_ERROR"
     assert "secret internal detail" not in response.text
+
+
+def test_unexpected_error_is_logged_for_investigation(client: TestClient, caplog) -> None:
+    with caplog.at_level("ERROR", logger="cloudex"):
+        client.get("/crash")
+
+    [record] = [r for r in caplog.records if r.name == "cloudex"]
+    assert "GET /crash" in record.getMessage()
+    assert record.exc_info is not None  # the full traceback is in the log
+    assert "secret internal detail" in str(record.exc_info[1])
+
+
+def test_database_down_is_a_temporary_503(caplog) -> None:
+    from sqlalchemy.exc import OperationalError
+
+    def unreachable():
+        raise OperationalError("SELECT 1", {}, Exception("connection refused"))
+        yield  # makes this a generator, like the real session dependency
+
+    app = create_app()
+    app.dependency_overrides[get_token_service] = lambda: TOKENS
+    app.dependency_overrides[get_session] = unreachable
+    with caplog.at_level("ERROR", logger="cloudex"):
+        response = TestClient(app, raise_server_exceptions=False).get(
+            "/api/products", headers=auth_header(Role.ADMIN)
+        )
+
+    assert response.status_code == 503
+    assert response.json()["error"] == {
+        "code": "SERVICE_UNAVAILABLE",
+        "message": "The database is not reachable. Please try again shortly.",
+    }
+    assert any(r.name == "cloudex" and r.exc_info for r in caplog.records)
+
+
+def test_broken_json_gets_a_plain_message(client: TestClient) -> None:
+    response = client.post(
+        "/api/auth/login", content=b'{"email": ', headers={"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"] == {
+        "code": "VALIDATION_ERROR",
+        "message": "request body: the JSON is not valid",
+    }
