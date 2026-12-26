@@ -39,6 +39,8 @@ class PartnerRepository(Protocol):
 class CustomerRepository(Protocol):
     def add(self, customer: Customer) -> None: ...
 
+    def get_by_user(self, user_id: uuid.UUID) -> Customer | None: ...
+
     def list(self, partner_id: uuid.UUID | None) -> list[CustomerRow]: ...
 
     def row(self, customer_id: uuid.UUID) -> CustomerRow | None: ...
@@ -84,6 +86,9 @@ class SqlCustomerRepository:
 
     def add(self, customer: Customer) -> None:
         self._session.add(customer)
+
+    def get_by_user(self, user_id: uuid.UUID) -> Customer | None:
+        return self._session.scalar(select(Customer).where(Customer.user_id == user_id))
 
     def list(self, partner_id: uuid.UUID | None) -> list[CustomerRow]:
         """All customers, or only one partner's when partner_id is given."""
