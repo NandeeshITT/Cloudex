@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from console.api import ApiClient, ApiError
+from console.invoice_page import invoice_page
 from console.formatting import (
     EMPTY,
     box,
@@ -111,9 +112,20 @@ HELP_GROUPS = (
             HelpLine("order list --page 2", "Older orders"),
             HelpLine("order place", "Place an order", CUSTOMER),
             HelpLine("order show", "Order details"),
+            HelpLine("order pay", "Pay an online order (simulated gateway)", CUSTOMER),
             HelpLine("order cancel", "Cancel an unpaid order", CUSTOMER),
         ),
         tip="Add a row number to skip the list, e.g. order show 2",
+    ),
+    HelpGroup(
+        "invoices",
+        "Invoices",
+        (
+            HelpLine("invoice list", "Invoices you can see, newest first"),
+            HelpLine("invoice list --page 2", "Older invoices"),
+            HelpLine("invoice show", "The full invoice"),
+        ),
+        tip="Add a row number to skip the list, e.g. invoice show 2",
     ),
     HelpGroup(
         "account",
@@ -138,6 +150,7 @@ class CloudexShell(cmd.Cmd):
         self._last_products: list[dict[str, Any]] = []
         self._last_partners: list[dict[str, Any]] = []
         self._last_orders: list[dict[str, Any]] = []
+        self._last_invoices: list[dict[str, Any]] = []
         self.intro = box("Cloudex", ["Billing and reseller console", "Type 'help' to begin"])
         self._update_prompt()
 
@@ -234,7 +247,12 @@ class CloudexShell(cmd.Cmd):
                 "list": self._order_list,
                 "place": self._order_place,
                 "show": self._order_show,
+                "pay": self._order_pay,
                 "cancel": self._order_cancel,
+            },
+            "invoice": {
+                "list": self._invoice_list,
+                "show": self._invoice_show,
             },
         }[group]
 
@@ -281,6 +299,7 @@ class CloudexShell(cmd.Cmd):
         self._last_products = []
         self._last_partners = []
         self._last_orders = []
+        self._last_invoices = []
         print("Logged out.")
 
     def do_exit(self, arg: str) -> bool:
@@ -545,15 +564,16 @@ class CloudexShell(cmd.Cmd):
     def do_order(self, arg: str) -> None:
         self._dispatch("order", arg)
 
-    def _order_list(self, args: list[str]) -> None:
-        status, page = _order_list_options(args)
+    def _order_list(self, args: list[str], empty_message: str | None = None) -> None:
+        status, page = _list_options(args, allow_status=True)
         params: dict[str, Any] = {"limit": PAGE_SIZE, "offset": (page - 1) * PAGE_SIZE}
         if status:
             params["status"] = status
         orders = self.api.get("/api/orders", **params)
         self._last_orders = orders
         if not orders:
-            print(f"No orders with status {args[args.index('--status') + 1].lower()}." if status else "No orders.")
+            default = f"No orders with status {status.lower()}." if status else "No orders."
+            print(empty_message or default)
             return
         # Customers see only their own orders, so the Customer column is for admins and partners.
         headers = [
@@ -637,6 +657,16 @@ class CloudexShell(cmd.Cmd):
             print("Nothing was ordered.")
             return
 
+        order = self._submit_order(mode, quantities)
+        print(f"Placed {order['number']}: {format_rupees(order['total_paise'])}, "
+              f"{STATUS_WORDS[order['status']]}")
+        if order["status"] == "PENDING_PAYMENT":
+            if _confirm("Pay it now?"):
+                self._pay(order)
+            else:
+                print(f"{order['number']} is waiting for payment. Pay it later with: order pay")
+
+    def _submit_order(self, mode: str, quantities: dict[str, int]) -> dict[str, Any]:
         body = {
             # One key per order: if the request is sent again, the server returns the same order.
             "client_order_id": str(uuid.uuid4()),
@@ -644,14 +674,12 @@ class CloudexShell(cmd.Cmd):
             "items": [{"product_id": pid, "quantity": qty} for pid, qty in quantities.items()],
         }
         try:
-            order = self.api.post("/api/orders", body)
+            return self.api.post("/api/orders", body)
         except ApiError as error:
             if error.code != "SERVER_UNREACHABLE":
                 raise
             print("Connection lost. Trying once more with the same order key...")
-            order = self.api.post("/api/orders", body)
-        print(f"Placed {order['number']}: {format_rupees(order['total_paise'])}, "
-              f"{STATUS_WORDS[order['status']]}")
+            return self.api.post("/api/orders", body)
 
     def _order_cancel(self, args: list[str]) -> None:
         order = self._pick_order(args)
@@ -660,6 +688,96 @@ class CloudexShell(cmd.Cmd):
             return
         cancelled = self.api.post(f"/api/orders/{order['id']}/cancel")
         print(f"Cancelled {cancelled['number']}")
+
+    # --- paying (simulated gateway) ---
+
+    def _order_pay(self, args: list[str]) -> None:
+        order = self._pick(
+            args,
+            lambda: self._last_orders,
+            lambda: self._order_list(
+                ["--status", "pending_payment"], empty_message="No orders are waiting for payment."
+            ),
+            "order pay 2",
+            "orders",
+        )
+        if order["status"] != "PENDING_PAYMENT":
+            print(f"{order['number']} is not waiting for online payment.")
+            return
+        if not _confirm(f"Pay {order['number']} ({format_rupees(order['total_paise'])}) online?"):
+            print("Nothing was changed.")
+            return
+        self._pay(order)
+
+    def _pay(self, order: dict[str, Any]) -> None:
+        """Ask the simulated gateway to finish paying; offer a fresh order if it fails."""
+        outcome = _ask_simulated_result()
+        result = self.api.post("/api/fake-gateway/pay", {"order_id": order["id"], "outcome": outcome})
+        if result["order_status"] == "PAID":
+            print(f"Paid {order['number']}. Invoice {result['invoice_number']} created.")
+            return
+        print(f"Payment failed for {order['number']}.")
+        if _confirm("Place this order again and pay later?"):
+            self._reorder(order)
+        else:
+            print("Nothing else was ordered.")
+
+    def _reorder(self, failed: dict[str, Any]) -> None:
+        """Place the same products again as a new order that waits for payment."""
+        details = self.api.get(f"/api/orders/{failed['id']}")
+        quantities = {item["product_id"]: item["quantity"] for item in details["items"]}
+        order = self._submit_order(details["payment_mode"], quantities)
+        print(f"Placed {order['number']} again. It is waiting for payment. "
+              "Pay it later with: order pay")
+        if order["total_paise"] != details["total_paise"]:
+            print(f"Note: the total changed from {format_rupees(details['total_paise'])} to "
+                  f"{format_rupees(order['total_paise'])} because prices changed.")
+
+    # --- invoices ---
+
+    def do_invoices(self, arg: str) -> None:
+        self._plural("invoice", arg)
+
+    def do_invoice(self, arg: str) -> None:
+        self._dispatch("invoice", arg)
+
+    def _invoice_list(self, args: list[str]) -> None:
+        _, page = _list_options(args, allow_status=False)
+        invoices = self.api.get("/api/invoices", limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE)
+        self._last_invoices = invoices
+        if not invoices:
+            print("No invoices.")
+            return
+        headers = [
+            "#", "Invoice", "Issued", "Order",
+            *([] if self.api.role == "CUSTOMER" else ["Customer"]),
+            *(["Partner"] if self._is_admin else []),
+            "Total",
+        ]
+        rows = [
+            [
+                str(number),
+                i["number"],
+                format_time(i["issued_at"]),
+                i["order_number"],
+                *([] if self.api.role == "CUSTOMER" else [i["billing_name"]]),
+                *([i["partner_name"] or EMPTY] if self._is_admin else []),
+                format_rupees(i["total_paise"]),
+            ]
+            for number, i in enumerate(invoices, start=1)
+        ]
+        print(table(headers, rows, right_align=frozenset({0, len(headers) - 1})))
+        first = (page - 1) * PAGE_SIZE + 1
+        if len(invoices) == PAGE_SIZE:
+            print(f"Showing invoices {first}-{first + PAGE_SIZE - 1}. "
+                  f"Type 'invoice list --page {page + 1}' for older ones.")
+
+    def _invoice_show(self, args: list[str]) -> None:
+        chosen = self._pick(
+            args, lambda: self._last_invoices, lambda: self._invoice_list([]),
+            "invoice show 2", "invoices",
+        )
+        print(invoice_page(self.api.get(f"/api/invoices/{chosen['id']}")))
 
 
 def _did_you_mean(word: str, choices: list[str], prefix: str = "") -> str:
@@ -713,25 +831,37 @@ def _choose_payment_mode(products: list[dict[str, Any]]) -> str | None:
         print("  Type online or offline.")
 
 
-def _order_list_options(args: list[str]) -> tuple[str | None, int]:
-    """Read --status <name> and --page <n>."""
+def _list_options(args: list[str], allow_status: bool) -> tuple[str | None, int]:
+    """Read --page <n>, and --status <name> where the list supports it."""
     status, page = None, 1
     rest = list(args)
     while rest:
         option = rest.pop(0).lower()
         value = rest.pop(0) if rest else ""
-        if option == "--status":
+        if option == "--status" and allow_status:
             status = value.upper()
             if status not in STATUS_WORDS:
                 names = ", ".join(name.lower() for name in STATUS_WORDS)
                 raise ValueError(f"Unknown status '{value}'. Use one of: {names}")
         elif option == "--page":
             if not value.isdigit() or int(value) < 1:
-                raise ValueError("Page must be a number from 1, for example: order list --page 2")
+                raise ValueError("Page must be a number from 1, for example: --page 2")
             page = int(value)
         else:
-            raise ValueError(f"Unknown option '{option}'. Use --status or --page.")
+            allowed = "--status or --page" if allow_status else "--page"
+            raise ValueError(f"Unknown option '{option}'. Use {allowed}.")
     return status, page
+
+
+def _ask_simulated_result() -> str:
+    """The fake gateway lets you choose the outcome, so both paths can be shown."""
+    while True:
+        answer = input("Simulated gateway result, success/fail: ").strip().lower()
+        if answer in {"success", "s"}:
+            return "SUCCEEDED"
+        if answer in {"fail", "f"}:
+            return "FAILED"
+        print("Type success or fail.")
 
 
 def _new_password() -> str:
