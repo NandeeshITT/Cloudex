@@ -114,6 +114,8 @@ HELP_GROUPS = (
             HelpLine("order show", "Order details"),
             HelpLine("order pay", "Pay an online order (simulated gateway)", CUSTOMER),
             HelpLine("order cancel", "Cancel an unpaid order", CUSTOMER),
+            HelpLine("order approve", "Offline payment received: mark paid", ADMIN),
+            HelpLine("order reject", "Offline payment not received", ADMIN),
         ),
         tip="Add a row number to skip the list, e.g. order show 2",
     ),
@@ -249,6 +251,8 @@ class CloudexShell(cmd.Cmd):
                 "show": self._order_show,
                 "pay": self._order_pay,
                 "cancel": self._order_cancel,
+                "approve": self._order_approve,
+                "reject": self._order_reject,
             },
             "invoice": {
                 "list": self._invoice_list,
@@ -732,6 +736,46 @@ class CloudexShell(cmd.Cmd):
         if order["total_paise"] != details["total_paise"]:
             print(f"Note: the total changed from {format_rupees(details['total_paise'])} to "
                   f"{format_rupees(order['total_paise'])} because prices changed.")
+
+    # --- offline approval (admin) ---
+
+    def _pick_waiting_for_approval(self, args: list[str], example: str) -> dict[str, Any] | None:
+        order = self._pick(
+            args,
+            lambda: self._last_orders,
+            lambda: self._order_list(
+                ["--status", "pending_approval"], empty_message="No orders are waiting for approval."
+            ),
+            example,
+            "orders",
+        )
+        if order["status"] != "PENDING_APPROVAL":
+            print(f"{order['number']} is not waiting for approval.")
+            return None
+        return order
+
+    def _order_approve(self, args: list[str]) -> None:
+        order = self._pick_waiting_for_approval(args, "order approve 2")
+        if order is None:
+            return
+        question = f"Approve {order['number']} ({format_rupees(order['total_paise'])}) as paid?"
+        if not _confirm(question):
+            print("Nothing was changed.")
+            return
+        approved = self.api.post(f"/api/orders/{order['id']}/approve")
+        print(f"Approved {approved['number']}. Invoice {approved['invoice_number']} created.")
+
+    def _order_reject(self, args: list[str]) -> None:
+        order = self._pick_waiting_for_approval(args, "order reject 2")
+        if order is None:
+            return
+        reason = input("  Reason (optional): ").strip()
+        if not _confirm(f"Reject {order['number']} ({format_rupees(order['total_paise'])})?"):
+            print("Nothing was changed.")
+            return
+        body = {"reason": reason} if reason else None
+        rejected = self.api.post(f"/api/orders/{order['id']}/reject", body)
+        print(f"Rejected {rejected['number']}.")
 
     # --- invoices ---
 

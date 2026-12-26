@@ -1,24 +1,20 @@
 """The payment gateway's callback, and the fake gateway used for demos and tests."""
 
 from typing import Annotated
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, Request
 from starlette.concurrency import run_in_threadpool
 
-from app.adapters.clock import Clock, SystemClock
 from app.adapters.security import CurrentUser
-from app.api.dependencies import SessionDep, require_role
+from app.api.dependencies import BillingDep, SessionDep, require_role
 from app.config import Settings, get_settings
 from app.domain.enums import Role
 from app.domain.errors import NotFoundError
 from app.repositories.audit import SqlAuditRepository
-from app.repositories.invoices import SqlDocumentCounterRepository, SqlInvoiceRepository
 from app.repositories.orders import SqlOrderRepository
 from app.repositories.partners import SqlCustomerRepository, SqlPartnerRepository
 from app.repositories.payments import SqlPaymentEventRepository
 from app.schemas.payments import CallbackResult, FakePayRequest
-from app.services.billing import BillingService
 from app.services.payments import FakeGatewayService, PaymentService
 
 router = APIRouter(tags=["payments"])
@@ -30,10 +26,6 @@ def get_webhook_secret(settings: SettingsDep) -> str:
     return settings.payment_webhook_secret.get_secret_value()
 
 
-def get_clock() -> Clock:
-    return SystemClock()
-
-
 def get_fake_gateway_enabled(settings: SettingsDep) -> bool:
     return settings.fake_gateway_enabled
 
@@ -41,20 +33,7 @@ def get_fake_gateway_enabled(settings: SettingsDep) -> bool:
 SecretDep = Annotated[str, Depends(get_webhook_secret)]
 
 
-def _payment_service(
-    session: SessionDep,
-    secret: SecretDep,
-    settings: SettingsDep,
-    clock: Annotated[Clock, Depends(get_clock)],
-) -> PaymentService:
-    billing = BillingService(
-        session,
-        SqlInvoiceRepository(session),
-        SqlDocumentCounterRepository(session),
-        SqlAuditRepository(session),
-        clock,
-        ZoneInfo(settings.business_timezone),
-    )
+def _payment_service(session: SessionDep, secret: SecretDep, billing: BillingDep) -> PaymentService:
     return PaymentService(
         session,
         SqlOrderRepository(session),

@@ -2,16 +2,21 @@
 
 from collections.abc import Callable
 from typing import Annotated
+from zoneinfo import ZoneInfo
 
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.adapters.clock import Clock, SystemClock
 from app.adapters.security import CurrentUser, TokenService
 from app.config import Settings, get_settings
 from app.db.session import get_session
 from app.domain.enums import Role
 from app.domain.errors import AuthenticationError, PermissionDeniedError
+from app.repositories.audit import SqlAuditRepository
+from app.repositories.invoices import SqlDocumentCounterRepository, SqlInvoiceRepository
+from app.services.billing import BillingService
 
 SessionDep = Annotated[Session, Depends(get_session)]
 
@@ -56,3 +61,26 @@ def require_role(*allowed: Role) -> Callable[[CurrentUser], CurrentUser]:
 
 
 AdminDep = Annotated[CurrentUser, Depends(require_role(Role.ADMIN))]
+
+
+def get_clock() -> Clock:
+    return SystemClock()
+
+
+def get_billing(
+    session: SessionDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+    clock: Annotated[Clock, Depends(get_clock)],
+) -> BillingService:
+    """Marks orders paid. Shared by the payment callback and admin approval."""
+    return BillingService(
+        session,
+        SqlInvoiceRepository(session),
+        SqlDocumentCounterRepository(session),
+        SqlAuditRepository(session),
+        clock,
+        ZoneInfo(settings.business_timezone),
+    )
+
+
+BillingDep = Annotated[BillingService, Depends(get_billing)]

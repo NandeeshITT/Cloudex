@@ -44,6 +44,7 @@ class AuditAction(StrEnum):
     ORDER_PAID = "ORDER_PAID"
     ORDER_PAYMENT_FAILED = "ORDER_PAYMENT_FAILED"
     PAYMENT_IGNORED = "PAYMENT_IGNORED"
+    ORDER_REJECTED = "ORDER_REJECTED"
 
 
 class PaymentEventStatus(StrEnum):
