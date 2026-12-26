@@ -41,6 +41,7 @@ class AuditAction(StrEnum):
     CUSTOMER_CREATED = "CUSTOMER_CREATED"
     ORDER_PLACED = "ORDER_PLACED"
     ORDER_CANCELLED = "ORDER_CANCELLED"
+    ORDER_PAID = "ORDER_PAID"
 
 
 class PaymentEventStatus(StrEnum):

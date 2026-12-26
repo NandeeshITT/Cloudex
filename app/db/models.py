@@ -205,6 +205,10 @@ class Invoice(Base):
     partner_name: Mapped[str | None]
     issued_at: Mapped[Timestamp] = mapped_column(index=True)
 
+    # Relationships make SQLAlchemy insert the invoice before its lines and commission.
+    items: Mapped[list["InvoiceItem"]] = relationship(order_by="InvoiceItem.product_name")
+    commission: Mapped["CommissionEntry | None"] = relationship()
+
 
 class InvoiceItem(Base):
     """An invoice line, copied from the order, so the invoice is complete on its own."""
