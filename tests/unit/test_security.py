@@ -35,23 +35,23 @@ def test_token_returns_the_same_user() -> None:
     tokens = TokenService(SECRET, expiry_minutes=5)
     user = make_user()
 
-    assert tokens.verify(tokens.create(user)) == user
+    assert tokens.verify_token(tokens.create_token(user)) == user
 
 
 def test_expired_token_is_rejected() -> None:
     tokens = TokenService(SECRET, expiry_minutes=-1)
 
     with pytest.raises(AuthenticationError):
-        tokens.verify(tokens.create(make_user()))
+        tokens.verify_token(tokens.create_token(make_user()))
 
 
 def test_token_signed_with_another_secret_is_rejected() -> None:
-    forged = TokenService("some-other-secret-that-is-long-enough", 5).create(
+    forged = TokenService("some-other-secret-that-is-long-enough", 5).create_token(
         make_user()
     )
 
     with pytest.raises(AuthenticationError):
-        TokenService(SECRET, 5).verify(forged)
+        TokenService(SECRET, 5).verify_token(forged)
 
 
 def test_unsigned_token_is_rejected() -> None:
@@ -59,7 +59,7 @@ def test_unsigned_token_is_rejected() -> None:
     unsigned = jwt.encode(claims, key=None, algorithm="none")
 
     with pytest.raises(AuthenticationError):
-        TokenService(SECRET, 5).verify(unsigned)
+        TokenService(SECRET, 5).verify_token(unsigned)
 
 
 @pytest.mark.parametrize(
@@ -75,4 +75,4 @@ def test_token_with_bad_claims_is_rejected(claims: dict[str, object]) -> None:
     token = jwt.encode(claims, SECRET, algorithm="HS256")
 
     with pytest.raises(AuthenticationError):
-        TokenService(SECRET, 5).verify(token)
+        TokenService(SECRET, 5).verify_token(token)

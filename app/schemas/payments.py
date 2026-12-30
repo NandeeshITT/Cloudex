@@ -1,4 +1,4 @@
-"""Payment callback and fake-gateway requests and responses."""
+"""Payment callback and simulated-gateway requests and responses."""
 
 import uuid
 from enum import StrEnum
@@ -30,8 +30,8 @@ class CallbackResult(BaseModel):
     invoice_number: str | None
 
 
-class FakePayRequest(BaseModel):
-    """Ask the fake gateway to finish paying one of your orders."""
+class SimulatedPayRequest(BaseModel):
+    """Ask the simulated gateway to finish paying one of your orders."""
 
     order_id: uuid.UUID
-    outcome: PaymentEventStatus  # SUCCEEDED or FAILED: you choose, for demos and tests
+    outcome: PaymentEventStatus

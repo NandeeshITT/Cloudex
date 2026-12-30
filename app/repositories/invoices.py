@@ -20,22 +20,22 @@ class InvoiceRow:
 
 
 class DocumentCounterRepository(Protocol):
-    def next_number(self, doc_type: DocumentType, period: str) -> int: ...
+    def take_next_number(self, doc_type: DocumentType, period: str) -> int: ...
 
 
 class InvoiceRepository(Protocol):
-    def add(self, invoice: Invoice) -> None: ...
+    def add_invoice(self, invoice: Invoice) -> None: ...
 
-    def get(self, invoice_id: uuid.UUID, scope: OrderScope) -> InvoiceRow | None: ...
+    def get_invoice(self, invoice_id: uuid.UUID, scope: OrderScope) -> InvoiceRow | None: ...
 
-    def list(self, scope: OrderScope, limit: int, offset: int) -> list[InvoiceRow]: ...
+    def list_invoices(self, scope: OrderScope, limit: int, offset: int) -> list[InvoiceRow]: ...
 
 
 class SqlDocumentCounterRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
 
-    def next_number(self, doc_type: DocumentType, period: str) -> int:
+    def take_next_number(self, doc_type: DocumentType, period: str) -> int:
         """The next gap-free number for this document type and year.
 
         The counter row stays locked until the caller's transaction ends. If that
@@ -65,25 +65,25 @@ class SqlInvoiceRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
 
-    def add(self, invoice: Invoice) -> None:
+    def add_invoice(self, invoice: Invoice) -> None:
         self._session.add(invoice)
 
-    def get(self, invoice_id: uuid.UUID, scope: OrderScope) -> InvoiceRow | None:
-        query = _base().options(selectinload(Invoice.items)).where(Invoice.id == invoice_id)
-        result = self._session.execute(_scoped(query, scope)).first()
+    def get_invoice(self, invoice_id: uuid.UUID, scope: OrderScope) -> InvoiceRow | None:
+        query = _build_invoice_query().options(selectinload(Invoice.items)).where(Invoice.id == invoice_id)
+        result = self._session.execute(_limit_to_scope(query, scope)).first()
         return InvoiceRow(*result) if result else None
 
-    def list(self, scope: OrderScope, limit: int, offset: int) -> list[InvoiceRow]:
-        query = _base().order_by(Invoice.issued_at.desc(), Invoice.number.desc())
+    def list_invoices(self, scope: OrderScope, limit: int, offset: int) -> list[InvoiceRow]:
+        query = _build_invoice_query().order_by(Invoice.issued_at.desc(), Invoice.number.desc())
         query = query.limit(limit).offset(offset)
-        return [InvoiceRow(*result) for result in self._session.execute(_scoped(query, scope))]
+        return [InvoiceRow(*result) for result in self._session.execute(_limit_to_scope(query, scope))]
 
 
-def _base() -> Select:
+def _build_invoice_query() -> Select:
     return select(Invoice, Order.number).join(Order, Order.id == Invoice.order_id)
 
 
-def _scoped(query: Select, scope: OrderScope) -> Select:
+def _limit_to_scope(query: Select, scope: OrderScope) -> Select:
     """Invoices follow their order: same people may see them."""
     if scope.customer_id is not None:
         return query.where(Order.customer_id == scope.customer_id)

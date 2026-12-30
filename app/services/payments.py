@@ -1,4 +1,4 @@
-"""Payment callbacks from the gateway, and the fake gateway that sends them.
+"""Payment callbacks from the gateway, and the simulated gateway that sends them.
 
 A gateway may deliver the same "payment succeeded" event more than once, even at
 the same moment. Each event must change the order at most once: one invoice,
@@ -13,8 +13,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.adapters.security import CurrentUser
-from app.adapters.signing import is_valid, sign
-from app.db.errors import broken_constraint
+from app.adapters.signing import is_valid_signature, create_signature
+from app.db.errors import get_broken_constraint_name
 from app.db.models import Order, PaymentEvent
 from app.domain.enums import AuditAction, OrderStatus, PaymentEventStatus, PaymentMode
 from app.domain.errors import (
@@ -29,7 +29,7 @@ from app.repositories.payments import PaymentEventRepository
 from app.repositories.partners import CustomerRepository, PartnerRepository
 from app.schemas.payments import CallbackOutcome, CallbackResult, PaymentCallback
 from app.services.billing import BillingService
-from app.services.scope import scope_for
+from app.services.scope import get_order_scope
 
 UNIQUE_EVENT = "uq_payment_events_event_id"
 
@@ -53,7 +53,7 @@ class PaymentService:
 
     def handle_callback(self, raw_body: bytes, signature: str | None) -> CallbackResult:
         # 1. Only the gateway knows the secret: anything else is refused untouched.
-        if not is_valid(raw_body, signature, self._secret):
+        if not is_valid_signature(raw_body, signature, self._secret):
             raise AuthenticationError("INVALID_SIGNATURE", "The payment signature is not valid")
         try:
             event = PaymentCallback.model_validate_json(raw_body)
@@ -61,36 +61,36 @@ class PaymentService:
             raise RuleViolationError("INVALID_EVENT", "The payment event is not valid") from error
 
         # 2. Lock the order. A second delivery of this event waits here until we commit...
-        order = self._orders.get_by_payment_reference_for_update(event.payment_reference)
+        order = self._orders.get_order_by_payment_reference_for_update(event.payment_reference)
         if order is None:
             raise NotFoundError("PAYMENT_NOT_FOUND", "No order has this payment reference")
 
         # 3. ...so by the time it gets here, it can see this event was already handled.
-        if self._events.exists(event.event_id):
-            return self._result(CallbackOutcome.DUPLICATE, order)
+        if self._events.has_event(event.event_id):
+            return self._build_callback_result(CallbackOutcome.DUPLICATE, order)
 
-        self._events.add(
+        self._events.add_event(
             PaymentEvent(event_id=event.event_id, order_id=order.id, status=event.status)
         )
-        outcome, invoice_number = self._apply(event, order)
+        outcome, invoice_number = self._apply_event(event, order)
         try:
             self._session.commit()
         except IntegrityError as error:
             # 4. The database's unique rule on event_id: the last line of defence.
             self._session.rollback()
-            if broken_constraint(error) != UNIQUE_EVENT:
+            if get_broken_constraint_name(error) != UNIQUE_EVENT:
                 raise
-            order = self._orders.get_by_payment_reference_for_update(event.payment_reference)
+            order = self._orders.get_order_by_payment_reference_for_update(event.payment_reference)
             assert order is not None
-            return self._result(CallbackOutcome.DUPLICATE, order)
-        return self._result(outcome, order, invoice_number)
+            return self._build_callback_result(CallbackOutcome.DUPLICATE, order)
+        return self._build_callback_result(outcome, order, invoice_number)
 
-    def _apply(self, event: PaymentCallback, order: Order) -> tuple[CallbackOutcome, str | None]:
+    def _apply_event(self, event: PaymentCallback, order: Order) -> tuple[CallbackOutcome, str | None]:
         """Change the order for a new event. Only orders waiting for payment change."""
         if order.status != OrderStatus.PENDING_PAYMENT:
             # Already paid, failed or cancelled (e.g. cancelled while paying). Keep the
             # record so an admin can follow up; a real system would refund here.
-            self._audit.record(
+            self._audit.record_action(
                 None,
                 AuditAction.PAYMENT_IGNORED,
                 "order",
@@ -99,10 +99,10 @@ class PaymentService:
             )
             return CallbackOutcome.IGNORED, None
         if event.status is PaymentEventStatus.SUCCEEDED:
-            invoice = self._billing.mark_paid(order, actor_id=None)
+            invoice = self._billing.mark_order_paid(order, actor_id=None)
             return CallbackOutcome.PROCESSED, invoice.number
         order.status = OrderStatus.FAILED
-        self._audit.record(
+        self._audit.record_action(
             None,
             AuditAction.ORDER_PAYMENT_FAILED,
             "order",
@@ -111,7 +111,7 @@ class PaymentService:
         )
         return CallbackOutcome.PROCESSED, None
 
-    def _result(
+    def _build_callback_result(
         self, outcome: CallbackOutcome, order: Order, invoice_number: str | None = None
     ) -> CallbackResult:
         return CallbackResult(
@@ -122,7 +122,7 @@ class PaymentService:
         )
 
 
-class FakeGatewayService:
+class SimulatedGatewayService:
     """Stands in for a real gateway: builds a signed event and sends it through
     exactly the same checks as a real callback."""
 
@@ -140,11 +140,11 @@ class FakeGatewayService:
         self._payments = payments
         self._secret = webhook_secret
 
-    def pay(self, actor: CurrentUser, order_id: uuid.UUID, outcome: PaymentEventStatus) -> CallbackResult:
-        row = self._orders.get(order_id, scope_for(actor, self._customers, self._partners))
-        if row is None:
+    def simulate_payment(self, actor: CurrentUser, order_id: uuid.UUID, outcome: PaymentEventStatus) -> CallbackResult:
+        order_row = self._orders.get_order(order_id, get_order_scope(actor, self._customers, self._partners))
+        if order_row is None:
             raise NotFoundError("ORDER_NOT_FOUND", "Order does not exist")
-        order = row.order
+        order = order_row.order
         if order.payment_mode != PaymentMode.ONLINE or order.payment_reference is None:
             raise RuleViolationError(
                 "NOT_AN_ONLINE_ORDER", "This order is paid offline; the admin approves it"
@@ -159,4 +159,4 @@ class FakeGatewayService:
                 "status": outcome,
             }
         ).encode()
-        return self._payments.handle_callback(body, sign(body, self._secret))
+        return self._payments.handle_callback(body, create_signature(body, self._secret))

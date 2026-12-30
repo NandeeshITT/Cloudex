@@ -7,11 +7,11 @@ from console.api import ApiClient, ApiError
 from console.formatting import (
     ASCII,
     UNICODE,
-    box,
+    draw_box,
     format_rupees,
     parse_percent,
     parse_rupees,
-    table,
+    draw_table,
 )
 from console.shell import CloudexShell
 
@@ -44,7 +44,7 @@ def test_parse_rupees_rejects_bad_amounts(text: str) -> None:
 
 
 def test_table_has_borders_and_aligns_columns() -> None:
-    text = table(
+    text = draw_table(
         ["#", "Price"], [["1", "Rs 5.00"], ["10", "Rs 12.00"]], frozenset({0, 1}), style=UNICODE
     )
 
@@ -59,7 +59,7 @@ def test_table_has_borders_and_aligns_columns() -> None:
 
 
 def test_long_text_wraps_inside_its_cell() -> None:
-    text = table(
+    text = draw_table(
         ["#", "Address"],
         [["1", "Flat 402, Sunrise Apartments, MG Road"], ["2", "Short"]],
         max_width={1: 16},
@@ -81,14 +81,14 @@ def test_long_text_wraps_inside_its_cell() -> None:
 
 
 def test_empty_value_is_a_centered_hyphen() -> None:
-    row = table(["Partner"], [["-"]], style=ASCII).splitlines()[3]
+    row = draw_table(["Partner"], [["-"]], style=ASCII).splitlines()[3]
 
     assert row == "|    -    |"
 
 
-@pytest.mark.parametrize(("text", "bps"), [("10", 1000), ("7.25", 725), ("8.5%", 850), ("0", 0)])
-def test_parse_percent(text: str, bps: int) -> None:
-    assert parse_percent(text) == bps
+@pytest.mark.parametrize(("text", "basis_points"), [("10", 1000), ("7.25", 725), ("8.5%", 850), ("0", 0)])
+def test_parse_percent(text: str, basis_points: int) -> None:
+    assert parse_percent(text) == basis_points
 
 
 @pytest.mark.parametrize("text", ["abc", "7.255", "-1", "100.01"])
@@ -98,7 +98,7 @@ def test_parse_percent_rejects_bad_values(text: str) -> None:
 
 
 def test_box_puts_the_title_in_the_border() -> None:
-    assert box("Help", ["login    Log in"], ASCII).splitlines() == [
+    assert draw_box("Help", ["login    Log in"], ASCII).splitlines() == [
         "+- Help ----------+",
         "| login    Log in |",
         "+-----------------+",
@@ -106,43 +106,43 @@ def test_box_puts_the_title_in_the_border() -> None:
 
 
 def test_box_title_never_touches_the_corner() -> None:
-    top = box("Commands", ["exit"], ASCII).splitlines()[0]
+    top_border = draw_box("Commands", ["exit"], ASCII).splitlines()[0]
 
-    assert top == "+- Commands -+"
+    assert top_border == "+- Commands -+"
 
 
-def fake_api(handler) -> ApiClient:
+def build_fake_api(handler) -> ApiClient:
     return ApiClient("http://test", transport=httpx.MockTransport(handler))
 
 
-def help_output(role: str | None, topic: str, capsys: pytest.CaptureFixture[str]) -> str:
-    api = fake_api(lambda request: httpx.Response(200, json=[]))
+def get_help_output(role: str | None, topic: str, capsys: pytest.CaptureFixture[str]) -> str:
+    api = build_fake_api(lambda request: httpx.Response(200, json=[]))
     api.role, api.email = role, "user@example.com" if role else None
     CloudexShell(api).onecmd(f"help {topic}")
     return capsys.readouterr().out
 
 
 def test_logged_out_help_shows_only_login_and_exit(capsys: pytest.CaptureFixture[str]) -> None:
-    out = help_output(None, "", capsys)
+    output = get_help_output(None, "", capsys)
 
-    assert "login" in out and "exit" in out
-    assert "product" not in out and "logout" not in out
-    assert "Log in" not in out  # the command name is enough
+    assert "login" in output and "exit" in output
+    assert "product" not in output and "logout" not in output
+    assert "Log in" not in output  # the command name is enough
 
 
 def test_admin_help_lists_groups_in_one_line_each(capsys: pytest.CaptureFixture[str]) -> None:
-    out = help_output("ADMIN", "", capsys)
+    output = get_help_output("ADMIN", "", capsys)
 
-    assert "list, add, edit, archive" in out
-    assert "logout, exit" in out
-    assert "help products" in out
+    assert "list, add, edit, archive" in output
+    assert "logout, exit" in output
+    assert "help products" in output
 
 
 def test_customer_sees_only_commands_they_can_use(capsys: pytest.CaptureFixture[str]) -> None:
-    out = help_output("CUSTOMER", "products", capsys)
+    output = get_help_output("CUSTOMER", "products", capsys)
 
-    assert "product list" in out
-    assert "--all" not in out and "product add" not in out and "Tip" not in out
+    assert "product list" in output
+    assert "--all" not in output and "product add" not in output and "Tip" not in output
 
 
 @pytest.mark.parametrize("role", [None, "ADMIN", "PARTNER", "CUSTOMER"])
@@ -150,13 +150,13 @@ def test_customer_sees_only_commands_they_can_use(capsys: pytest.CaptureFixture[
 def test_help_never_shows_placeholder_symbols(
     role: str | None, topic: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    out = help_output(role, topic, capsys)
+    output = get_help_output(role, topic, capsys)
 
-    assert not any(symbol in out for symbol in "[]<>")
+    assert not any(symbol in output for symbol in "[]<>")
 
 
 def test_wrong_product_command_shows_product_help(capsys: pytest.CaptureFixture[str]) -> None:
-    api = fake_api(lambda request: httpx.Response(200, json=[]))
+    api = build_fake_api(lambda request: httpx.Response(200, json=[]))
     api.role, api.email = "ADMIN", "admin@example.com"
 
     CloudexShell(api).onecmd("product delete")
@@ -165,47 +165,47 @@ def test_wrong_product_command_shows_product_help(capsys: pytest.CaptureFixture[
 
 
 def test_login_keeps_token_and_sends_it_afterwards() -> None:
-    seen: list[str | None] = []
+    sent_tokens: list[str | None] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request.headers.get("Authorization"))
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        sent_tokens.append(request.headers.get("Authorization"))
         if request.url.path == "/api/auth/login":
             return httpx.Response(200, json={"token": "abc", "role": "ADMIN"})
         return httpx.Response(200, json=[])
 
-    api = fake_api(handler)
+    api = build_fake_api(handle_request)
     api.login("admin@example.com", "pw")
     api.get("/api/products")
 
     assert api.role == "ADMIN"
-    assert seen == [None, "Bearer abc"]
+    assert sent_tokens == [None, "Bearer abc"]
 
 
 def test_api_error_shape_becomes_api_error() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handle_request(request: httpx.Request) -> httpx.Response:
         return httpx.Response(403, json={"error": {"code": "FORBIDDEN", "message": "No"}})
 
     with pytest.raises(ApiError) as caught:
-        fake_api(handler).get("/api/products")
+        build_fake_api(handle_request).get("/api/products")
 
     assert (caught.value.code, caught.value.message) == ("FORBIDDEN", "No")
 
 
 def test_unreachable_server_gives_a_friendly_error() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handle_request(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused", request=request)
 
     with pytest.raises(ApiError) as caught:
-        fake_api(handler).get("/api/products")
+        build_fake_api(handle_request).get("/api/products")
 
     assert caught.value.code == "SERVER_UNREACHABLE"
 
 
 def test_shell_prints_errors_instead_of_crashing(capsys: pytest.CaptureFixture[str]) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handle_request(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, json={"error": {"code": "NOT_AUTHENTICATED", "message": "Please log in"}})
 
-    shell = CloudexShell(fake_api(handler))
+    shell = CloudexShell(build_fake_api(handle_request))
     shell.onecmd("products")
 
     assert "NOT_AUTHENTICATED" in capsys.readouterr().out
@@ -217,18 +217,18 @@ PRODUCTS = [
 ]
 
 
-def catalog_api(calls: list[tuple[str, str]]) -> ApiClient:
-    def handler(request: httpx.Request) -> httpx.Response:
+def build_catalog_api(calls: list[tuple[str, str]]) -> ApiClient:
+    def handle_request(request: httpx.Request) -> httpx.Response:
         calls.append((request.method, request.url.path))
         if request.method == "GET":
             return httpx.Response(200, json=PRODUCTS)
         return httpx.Response(200, json=PRODUCTS[1] | {"is_archived": True})
 
-    return fake_api(handler)
+    return build_fake_api(handle_request)
 
 
 def test_list_shows_row_numbers_not_ids(capsys: pytest.CaptureFixture[str]) -> None:
-    CloudexShell(catalog_api([])).onecmd("products")
+    CloudexShell(build_catalog_api([])).onecmd("products")
 
     lines = capsys.readouterr().out.splitlines()
     assert any(" 1 " in line and "Alpha" in line for line in lines)
@@ -238,7 +238,7 @@ def test_list_shows_row_numbers_not_ids(capsys: pytest.CaptureFixture[str]) -> N
 
 def test_row_number_picks_the_product_from_the_last_list() -> None:
     calls: list[tuple[str, str]] = []
-    shell = CloudexShell(catalog_api(calls))
+    shell = CloudexShell(build_catalog_api(calls))
 
     shell.onecmd("products")
     shell.onecmd("product archive 2")
@@ -250,7 +250,7 @@ def test_no_row_number_shows_the_list_and_asks(monkeypatch: pytest.MonkeyPatch) 
     calls: list[tuple[str, str]] = []
     monkeypatch.setattr("builtins.input", lambda _: "2")
 
-    CloudexShell(catalog_api(calls)).onecmd("product archive")
+    CloudexShell(build_catalog_api(calls)).onecmd("product archive")
 
     assert calls == [("GET", "/api/products"), ("POST", "/api/products/id-b/archive")]
 
@@ -268,7 +268,7 @@ def test_bad_row_number_explains_what_to_do(
     commands: list[str], message: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     calls: list[tuple[str, str]] = []
-    shell = CloudexShell(catalog_api(calls))
+    shell = CloudexShell(build_catalog_api(calls))
 
     for command in commands:
         shell.onecmd(command)
@@ -280,27 +280,29 @@ def test_bad_row_number_explains_what_to_do(
 def test_unarchive_offers_only_archived_products(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    catalog = [PRODUCTS[0], PRODUCTS[1] | {"is_archived": True}]
+    archived = [PRODUCTS[1] | {"is_archived": True}]
     calls: list[tuple[str, str]] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handle_request(request: httpx.Request) -> httpx.Response:
         calls.append((request.method, request.url.path))
         if request.method == "GET":
-            return httpx.Response(200, json=catalog)
+            # The server does the filtering, so the console must ask for it.
+            assert request.url.params["archived_only"] == "true"
+            return httpx.Response(200, json=archived)
         return httpx.Response(200, json=PRODUCTS[1])
 
     monkeypatch.setattr("builtins.input", lambda _: "1")
-    CloudexShell(fake_api(handler)).onecmd("product unarchive")
+    CloudexShell(build_fake_api(handle_request)).onecmd("product unarchive")
 
-    out = capsys.readouterr().out
-    assert "Beta" in out and "Alpha" not in out
+    output = capsys.readouterr().out
+    assert "Beta" in output
     assert calls[-1] == ("POST", "/api/products/id-b/unarchive")
-    assert "Unarchived: Beta" in out
+    assert "Unarchived: Beta" in output
 
 
 def test_unarchive_of_an_active_row_says_so(capsys: pytest.CaptureFixture[str]) -> None:
     calls: list[tuple[str, str]] = []
-    shell = CloudexShell(catalog_api(calls))
+    shell = CloudexShell(build_catalog_api(calls))
 
     shell.onecmd("products")
     shell.onecmd("product unarchive 1")
@@ -312,12 +314,12 @@ def test_unarchive_of_an_active_row_says_so(capsys: pytest.CaptureFixture[str]) 
 def test_name_clash_error_is_shown_in_full(capsys: pytest.CaptureFixture[str]) -> None:
     message = "Cannot unarchive 'Beta': an active product already has this name."
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handle_request(request: httpx.Request) -> httpx.Response:
         if request.method == "GET":
             return httpx.Response(200, json=[PRODUCTS[1] | {"is_archived": True}])
         return httpx.Response(409, json={"error": {"code": "PRODUCT_NAME_TAKEN", "message": message}})
 
-    shell = CloudexShell(fake_api(handler))
+    shell = CloudexShell(build_fake_api(handle_request))
     shell.onecmd("product list --all")
     shell.onecmd("product unarchive 1")
 
@@ -331,7 +333,7 @@ def edit_with_answers(
     sent: list[dict] = []
     asked: list[str] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handle_request(request: httpx.Request) -> httpx.Response:
         if request.method == "GET":
             return httpx.Response(200, json=PRODUCTS)
         sent.append(json.loads(request.content))
@@ -339,12 +341,12 @@ def edit_with_answers(
 
     replies = iter(answers)
 
-    def fake_input(question: str) -> str:
+    def answer_question(question: str) -> str:
         asked.append(question)
         return next(replies)
 
-    monkeypatch.setattr("builtins.input", fake_input)
-    shell = CloudexShell(fake_api(handler))
+    monkeypatch.setattr("builtins.input", answer_question)
+    shell = CloudexShell(build_fake_api(handle_request))
     shell.onecmd("products")
     shell.onecmd("product edit 2")
     return sent, asked
@@ -377,7 +379,7 @@ def test_product_add_sends_paise_and_modes(
 ) -> None:
     sent: list[dict] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handle_request(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         sent.append(body)
         return httpx.Response(201, json={"id": "p1", "is_archived": False, **body})
@@ -385,7 +387,7 @@ def test_product_add_sends_paise_and_modes(
     answers = iter(["VPN", "2999.50", "both"])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
 
-    CloudexShell(fake_api(handler)).onecmd("product add")
+    CloudexShell(build_fake_api(handle_request)).onecmd("product add")
 
     assert sent == [{"name": "VPN", "price_paise": 299_950, "payment_modes": ["ONLINE", "OFFLINE"]}]
     assert "Created: VPN  Rs 2,999.50  online/offline" in capsys.readouterr().out

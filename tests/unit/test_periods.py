@@ -3,21 +3,21 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.domain.periods import month_bounds
+from app.domain.periods import get_month_bounds
 
 IST = ZoneInfo("Asia/Kolkata")
 
 
 def test_december_in_indian_time() -> None:
-    start, end = month_bounds("2026-12", IST)
+    start, end = get_month_bounds("2026-12", IST)
 
     assert start == datetime(2026, 11, 30, 18, 30, tzinfo=UTC)
     assert end == datetime(2026, 12, 31, 18, 30, tzinfo=UTC)
 
 
 def test_december_rolls_over_into_the_next_year() -> None:
-    _, end = month_bounds("2026-12", IST)
-    january_start, _ = month_bounds("2027-01", IST)
+    _, end = get_month_bounds("2026-12", IST)
+    january_start, _ = get_month_bounds("2027-01", IST)
 
     assert end == january_start  # no gap and no overlap between months
 
@@ -31,7 +31,7 @@ def test_december_rolls_over_into_the_next_year() -> None:
     ],
 )
 def test_each_moment_falls_in_exactly_one_month(moment: datetime, month: str) -> None:
-    start, end = month_bounds(month, IST)
+    start, end = get_month_bounds(month, IST)
 
     assert start <= moment < end
 
@@ -39,4 +39,4 @@ def test_each_moment_falls_in_exactly_one_month(moment: datetime, month: str) ->
 @pytest.mark.parametrize("text", ["2026-13", "2026-00", "26-12", "2026/12", "december"])
 def test_bad_months_are_refused(text: str) -> None:
     with pytest.raises(ValueError):
-        month_bounds(text, IST)
+        get_month_bounds(text, IST)

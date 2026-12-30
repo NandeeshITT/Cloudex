@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.adapters.security import CurrentUser, hash_password
-from app.db.errors import broken_constraint
+from app.db.errors import get_broken_constraint_name
 from app.db.models import Customer, Partner, User
 from app.domain.enums import AuditAction, Role
 from app.domain.errors import (
@@ -28,7 +28,7 @@ from app.schemas.accounts import CustomerCreate, NewAccount, PartnerCreate
 UNIQUE_EMAIL = "uq_users_email"
 
 
-def _email_taken() -> ConflictError:
+def _build_email_taken_error() -> ConflictError:
     return ConflictError("EMAIL_TAKEN", "An account with this email already exists")
 
 
@@ -47,18 +47,16 @@ class AccountService:
         self._customers = customers
         self._audit = audit
 
-    # --- partners (admin only; the API checks the role) ---
-
     def create_partner(self, actor: CurrentUser, data: PartnerCreate) -> PartnerRow:
-        user = self._new_user(data, Role.PARTNER)
+        user = self._add_user(data, Role.PARTNER)
         partner = Partner(
             id=uuid.uuid4(),
             user=user,
             commission_bps=data.commission_bps,
             address=data.address,
         )
-        self._partners.add(partner)
-        self._audit.record(
+        self._partners.add_partner(partner)
+        self._audit.record_action(
             actor.id,
             AuditAction.PARTNER_CREATED,
             "partner",
@@ -71,20 +69,20 @@ class AccountService:
             },
         )
         self._commit()
-        return self._partner_row(partner.id)
+        return self._get_partner_row(partner.id)
 
-    def list_partners(self) -> list[PartnerRow]:
-        return self._partners.list()
+    def list_partners(self, limit: int, offset: int) -> list[PartnerRow]:
+        return self._partners.list_partners(limit, offset)
 
     def change_commission(
         self, actor: CurrentUser, partner_id: uuid.UUID, commission_bps: int
     ) -> PartnerRow:
         """Only future invoices use the new rate: old commission entries stored their own."""
-        partner = self._partners.get(partner_id)
+        partner = self._partners.get_partner(partner_id)
         if partner is None:
             raise NotFoundError("PARTNER_NOT_FOUND", "Partner does not exist")
         if partner.commission_bps != commission_bps:
-            self._audit.record(
+            self._audit.record_action(
                 actor.id,
                 AuditAction.PARTNER_COMMISSION_CHANGED,
                 "partner",
@@ -93,21 +91,19 @@ class AccountService:
             )
             partner.commission_bps = commission_bps
             self._commit()
-        return self._partner_row(partner.id)
-
-    # --- customers (admin or partner) ---
+        return self._get_partner_row(partner.id)
 
     def create_customer(self, actor: CurrentUser, data: CustomerCreate) -> CustomerRow:
-        partner_id = self._partner_for_new_customer(actor, data.partner_id)
-        user = self._new_user(data, Role.CUSTOMER)
+        partner_id = self._choose_partner_for_new_customer(actor, data.partner_id)
+        user = self._add_user(data, Role.CUSTOMER)
         customer = Customer(
             id=uuid.uuid4(),
             user=user,
             partner_id=partner_id,
             billing_address=data.billing_address,
         )
-        self._customers.add(customer)
-        self._audit.record(
+        self._customers.add_customer(customer)
+        self._audit.record_action(
             actor.id,
             AuditAction.CUSTOMER_CREATED,
             "customer",
@@ -119,43 +115,41 @@ class AccountService:
             },
         )
         self._commit()
-        row = self._customers.row(customer.id)
-        assert row is not None  # just saved in this request
-        return row
+        customer_row = self._customers.get_customer_row(customer.id)
+        assert customer_row is not None  # just saved in this request
+        return customer_row
 
-    def list_customers(self, actor: CurrentUser) -> list[CustomerRow]:
+    def list_customers(self, actor: CurrentUser, limit: int, offset: int) -> list[CustomerRow]:
         """Admins see everyone. Partners see only their own customers."""
         if actor.role is Role.ADMIN:
-            return self._customers.list(partner_id=None)
-        return self._customers.list(partner_id=self._own_partner(actor).id)
+            return self._customers.list_customers(None, limit, offset)
+        return self._customers.list_customers(self._get_own_partner(actor).id, limit, offset)
 
-    # --- helpers ---
-
-    def _partner_for_new_customer(
-        self, actor: CurrentUser, requested: uuid.UUID | None
+    def _choose_partner_for_new_customer(
+        self, actor: CurrentUser, requested_partner_id: uuid.UUID | None
     ) -> uuid.UUID | None:
         """Who the new customer belongs to. Decided by the caller's token, never by the body."""
         if actor.role is Role.PARTNER:
-            if requested is not None:
+            if requested_partner_id is not None:
                 raise RuleViolationError(
                     "PARTNER_ID_NOT_ALLOWED",
                     "Partners cannot choose a partner: new customers are always yours",
                 )
-            return self._own_partner(actor).id
-        if requested is not None and self._partners.get(requested) is None:
+            return self._get_own_partner(actor).id
+        if requested_partner_id is not None and self._partners.get_partner(requested_partner_id) is None:
             raise NotFoundError("PARTNER_NOT_FOUND", "Partner does not exist")
-        return requested  # None means a direct customer of the admin
+        return requested_partner_id  # None means a direct customer of the admin
 
-    def _own_partner(self, actor: CurrentUser) -> Partner:
-        partner = self._partners.get_by_user(actor.id)
+    def _get_own_partner(self, actor: CurrentUser) -> Partner:
+        partner = self._partners.get_partner_by_user(actor.id)
         if partner is None:
             # A PARTNER login without a partner record: should never happen.
             raise PermissionDeniedError("FORBIDDEN", "No partner record for this account")
         return partner
 
-    def _new_user(self, data: NewAccount, role: Role) -> User:
-        if self._users.get_by_email(data.email) is not None:
-            raise _email_taken()
+    def _add_user(self, data: NewAccount, role: Role) -> User:
+        if self._users.get_user_by_email(data.email) is not None:
+            raise _build_email_taken_error()
         user = User(
             id=uuid.uuid4(),
             email=data.email,
@@ -163,13 +157,13 @@ class AccountService:
             full_name=data.full_name,
             role=role,
         )
-        self._users.add(user)
+        self._users.add_user(user)
         return user
 
-    def _partner_row(self, partner_id: uuid.UUID) -> PartnerRow:
-        row = self._partners.row(partner_id)
-        assert row is not None  # just saved in this request
-        return row
+    def _get_partner_row(self, partner_id: uuid.UUID) -> PartnerRow:
+        partner_row = self._partners.get_partner_row(partner_id)
+        assert partner_row is not None  # just saved in this request
+        return partner_row
 
     def _commit(self) -> None:
         """Save the account, its profile and the audit entry together, or nothing."""
@@ -178,6 +172,6 @@ class AccountService:
         except IntegrityError as error:
             self._session.rollback()
             # Two requests with the same email passed the check at the same moment.
-            if broken_constraint(error) == UNIQUE_EMAIL:
-                raise _email_taken() from error
+            if get_broken_constraint_name(error) == UNIQUE_EMAIL:
+                raise _build_email_taken_error() from error
             raise

@@ -52,7 +52,7 @@ class OrderOut(OrderSummaryOut):
 
 
 class OrderApprovedOut(OrderOut):
-    invoice_number: str  # the invoice created by the approval
+    invoice_number: str
 
 
 class RejectRequest(BaseModel):

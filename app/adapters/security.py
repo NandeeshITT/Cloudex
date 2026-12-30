@@ -42,7 +42,7 @@ class TokenService:
         self._secret = secret
         self._lifetime = timedelta(minutes=expiry_minutes)
 
-    def create(self, user: CurrentUser) -> str:
+    def create_token(self, user: CurrentUser) -> str:
         claims = {
             "sub": str(user.id),
             "role": user.role.value,
@@ -50,7 +50,7 @@ class TokenService:
         }
         return jwt.encode(claims, self._secret, algorithm=self._ALGORITHM)
 
-    def verify(self, token: str) -> CurrentUser:
+    def verify_token(self, token: str) -> CurrentUser:
         try:
             claims = jwt.decode(
                 token,

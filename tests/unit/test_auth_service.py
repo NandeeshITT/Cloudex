@@ -19,7 +19,7 @@ USER = User(
 
 
 class FakeUserRepository:
-    def get_by_email(self, email: str) -> User | None:
+    def get_user_by_email(self, email: str) -> User | None:
         return USER if email == USER.email else None
 
 
@@ -32,7 +32,7 @@ def test_login_returns_token_for_the_user(service: AuthService) -> None:
     result = service.login("partner@example.com", "Password123")
 
     assert result.role is Role.PARTNER
-    assert TOKENS.verify(result.token) == CurrentUser(id=USER.id, role=Role.PARTNER)
+    assert TOKENS.verify_token(result.token) == CurrentUser(id=USER.id, role=Role.PARTNER)
 
 
 def test_email_ignores_case_and_spaces(service: AuthService) -> None:

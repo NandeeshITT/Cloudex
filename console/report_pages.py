@@ -8,15 +8,15 @@ from console.formatting import (
     format_date,
     format_percent,
     format_rupees,
-    month_heading,
+    build_month_heading,
 )
-from console.pages import columns, frame, label_values, title
+from console.pages import build_columns, draw_frame, build_label_lines, build_title
 
 
-def revenue_page(report: dict[str, Any], style: BoxStyle | None = None) -> str:
-    name, dates = month_heading(report["month"])
-    body = title(f"REVENUE  {name}", dates)
-    body += label_values([
+def build_revenue_page(report: dict[str, Any], style: BoxStyle | None = None) -> str:
+    month_name, date_range = build_month_heading(report["month"])
+    body = build_title(f"REVENUE  {month_name}", date_range)
+    body += build_label_lines([
         ("Invoices", str(report["invoice_count"])),
         ("Revenue", format_rupees(report["total_paise"])),
         ("Commission", format_rupees(report["commission_paise"])),
@@ -25,62 +25,70 @@ def revenue_page(report: dict[str, Any], style: BoxStyle | None = None) -> str:
     body.append("")
     if report["invoice_count"] == 0:
         body += ["No invoices in this month.", ""]
-        return frame(body, style)
+        return draw_frame(body, style)
 
-    direct = report["direct"]
+    direct_sales = report["direct"]
     rows = []
-    if direct["invoice_count"]:
-        money = format_rupees(direct["total_paise"])
-        rows.append(["Direct", str(direct["invoice_count"]), money, EMPTY, money])
+    if direct_sales["invoice_count"]:
+        direct_total = format_rupees(direct_sales["total_paise"])
+        rows.append(["Direct", str(direct_sales["invoice_count"]), direct_total, EMPTY, direct_total])
     rows += [
-        [p["partner_name"], str(p["invoice_count"]), format_rupees(p["total_paise"]),
-         format_rupees(p["commission_paise"]), format_rupees(p["net_paise"])]
-        for p in report["partners"]
+        [
+            partner_sales["partner_name"],
+            str(partner_sales["invoice_count"]),
+            format_rupees(partner_sales["total_paise"]),
+            format_rupees(partner_sales["commission_paise"]),
+            format_rupees(partner_sales["net_paise"]),
+        ]
+        for partner_sales in report["partners"]
     ]
-    total = ["Total", str(report["invoice_count"]), format_rupees(report["total_paise"]),
-             format_rupees(report["commission_paise"]), format_rupees(report["net_paise"])]
-    body += columns(["Sold by", "Invoices", "Revenue", "Commission", "Net"], rows, total, style)
+    total_row = ["Total", str(report["invoice_count"]), format_rupees(report["total_paise"]),
+                 format_rupees(report["commission_paise"]), format_rupees(report["net_paise"])]
+    body += build_columns(["Sold by", "Invoices", "Revenue", "Commission", "Net"], rows, total_row, style)
     body.append("")
-    return frame(body, style)
+    return draw_frame(body, style)
 
 
-def commission_page(report: dict[str, Any], style: BoxStyle | None = None) -> str:
-    name, dates = month_heading(report["month"])
-    body = title(f"COMMISSION  {name}", report["partner_name"], dates)
-    body += label_values([
+def build_commission_page(report: dict[str, Any], style: BoxStyle | None = None) -> str:
+    month_name, date_range = build_month_heading(report["month"])
+    body = build_title(f"COMMISSION  {month_name}", report["partner_name"], date_range)
+    body += build_label_lines([
         ("This month", format_rupees(report["month_total_paise"])),
         ("All time", format_rupees(report["all_time_total_paise"])),
     ])
     body.append("")
     if not report["entries"]:
         body += ["No commission in this month.", ""]
-        return frame(body, style)
+        return draw_frame(body, style)
     rows = [
-        [e["invoice_number"], format_date(e["issued_at"]), format_rupees(e["invoice_total_paise"]),
-         format_percent(e["commission_bps"]), format_rupees(e["amount_paise"])]
-        for e in report["entries"]
+        [entry["invoice_number"], format_date(entry["issued_at"]), format_rupees(entry["invoice_total_paise"]),
+         format_percent(entry["commission_bps"]), format_rupees(entry["amount_paise"])]
+        for entry in report["entries"]
     ]
-    body += columns(["Invoice", "Issued", "Invoice total", "Rate", "Commission"], rows, style=style)
+    body += build_columns(["Invoice", "Issued", "Invoice total", "Rate", "Commission"], rows, style=style)
     body.append("")
-    return frame(body, style)
+    return draw_frame(body, style)
 
 
-def spend_page(report: dict[str, Any], style: BoxStyle | None = None) -> str:
+def build_spend_page(report: dict[str, Any], style: BoxStyle | None = None) -> str:
     month = report.get("month")
     if month:
-        name, dates = month_heading(month)
-        body = title(f"YOUR SPENDING  {name}", dates)
+        month_name, date_range = build_month_heading(month)
+        body = build_title(f"YOUR SPENDING  {month_name}", date_range)
     else:
-        body = title("YOUR SPENDING  ALL TIME")
-    body += label_values([
+        body = build_title("YOUR SPENDING  ALL TIME")
+    body += build_label_lines([
         ("Total spent", format_rupees(report["total_spent_paise"])),
         ("Invoices", str(report["invoice_count"])),
     ])
     body.append("")
     if not report["products"]:
         body += ["Nothing bought in this month." if month else "Nothing bought yet.", ""]
-        return frame(body, style)
-    rows = [[p["product_name"], str(p["quantity"]), format_rupees(p["total_paise"])] for p in report["products"]]
-    body += columns(["Product", "Qty", "Amount"], rows, style=style)
+        return draw_frame(body, style)
+    rows = [
+        [product["product_name"], str(product["quantity"]), format_rupees(product["total_paise"])]
+        for product in report["products"]
+    ]
+    body += build_columns(["Product", "Qty", "Amount"], rows, style=style)
     body.append("")
-    return frame(body, style)
+    return draw_frame(body, style)

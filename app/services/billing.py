@@ -20,9 +20,9 @@ from app.db.models import (
     Partner,
     User,
 )
-from app.domain.commission import commission_paise
+from app.domain.commission import calculate_commission
 from app.domain.enums import AuditAction, DocumentType, OrderStatus
-from app.domain.numbering import financial_year, format_invoice_number
+from app.domain.numbering import format_invoice_number, get_financial_year
 from app.domain.orders import ensure_status_change
 from app.repositories.audit import AuditRepository
 from app.repositories.invoices import DocumentCounterRepository, InvoiceRepository
@@ -45,7 +45,7 @@ class BillingService:
         self._clock = clock
         self._timezone = business_timezone
 
-    def mark_paid(self, order: Order, actor_id: uuid.UUID | None) -> Invoice:
+    def mark_order_paid(self, order: Order, actor_id: uuid.UUID | None) -> Invoice:
         """Order -> PAID, plus invoice and commission. The order must already be locked.
 
         actor_id is None when the payment gateway, not a person, caused this.
@@ -61,12 +61,12 @@ class BillingService:
 
         # ...then take the gap-free number. The counter stays locked until commit,
         # so taking it late keeps other invoices waiting for as short a time as possible.
-        period = financial_year(now, self._timezone)
-        number = self._counters.next_number(DocumentType.INVOICE, period)
+        period = get_financial_year(now, self._timezone)
+        sequence_number = self._counters.take_next_number(DocumentType.INVOICE, period)
 
         invoice = Invoice(
             id=uuid.uuid4(),
-            number=format_invoice_number(period, number),
+            number=format_invoice_number(period, sequence_number),
             order_id=order.id,
             total_paise=order.total_paise,
             # Copied now, so the invoice never changes if the customer's details do.
@@ -91,20 +91,20 @@ class BillingService:
             invoice.commission = CommissionEntry(
                 partner_id=partner.id,
                 commission_bps=partner.commission_bps,
-                amount_paise=commission_paise(order.total_paise, partner.commission_bps),
+                amount_paise=calculate_commission(order.total_paise, partner.commission_bps),
                 created_at=now,
             )
-        self._invoices.add(invoice)
+        self._invoices.add_invoice(invoice)
 
-        previous = order.status
+        previous_status = order.status
         order.status = OrderStatus.PAID
-        self._audit.record(
+        self._audit.record_action(
             actor_id,
             AuditAction.ORDER_PAID,
             "order",
             order.id,
             {
-                "from": previous,
+                "from": previous_status,
                 "invoice_number": invoice.number,
                 "total_paise": order.total_paise,
                 "commission_paise": invoice.commission.amount_paise if invoice.commission else None,

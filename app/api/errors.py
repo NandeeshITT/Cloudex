@@ -29,7 +29,7 @@ _STATUS_BY_ERROR: dict[type[AppError], HTTPStatus] = {
 }
 
 
-def _error_response(
+def _build_error_response(
     status: int, code: str, message: str, headers: dict[str, str] | None = None
 ) -> JSONResponse:
     return JSONResponse(
@@ -44,28 +44,28 @@ def _handle_app_error(_: Request, error: AppError) -> JSONResponse:
     headers = (
         {"WWW-Authenticate": "Bearer"} if status == HTTPStatus.UNAUTHORIZED else None
     )
-    return _error_response(status, error.code, error.message, headers)
+    return _build_error_response(status, error.code, error.message, headers)
 
 
 def _handle_validation_error(_: Request, error: RequestValidationError) -> JSONResponse:
     # Names the field and the problem, but never repeats the value (it may be a
     # password). The first part of "loc" is only "body", "query" or "path".
-    problems = [_describe(item) for item in error.errors()]
-    return _error_response(
+    problems = [_describe_validation_problem(problem) for problem in error.errors()]
+    return _build_error_response(
         HTTPStatus.UNPROCESSABLE_ENTITY, "VALIDATION_ERROR", "; ".join(problems)
     )
 
 
-def _describe(item: dict) -> str:
-    if item.get("type") == "json_invalid":
+def _describe_validation_problem(problem: dict) -> str:
+    if problem.get("type") == "json_invalid":
         # Pydantic reports a character position here, which means nothing to a user.
         return "request body: the JSON is not valid"
-    return f"{'.'.join(str(part) for part in item['loc'][1:]) or 'request'}: {item['msg']}"
+    return f"{'.'.join(str(part) for part in problem['loc'][1:]) or 'request'}: {problem['msg']}"
 
 
 def _handle_http_error(_: Request, error: HTTPException) -> JSONResponse:
     code = HTTPStatus(error.status_code).name
-    return _error_response(
+    return _build_error_response(
         error.status_code, code, str(error.detail), dict(error.headers or {})
     )
 
@@ -73,7 +73,7 @@ def _handle_http_error(_: Request, error: HTTPException) -> JSONResponse:
 def _handle_database_unavailable(request: Request, error: OperationalError) -> JSONResponse:
     # Usually the database is down or unreachable: a temporary problem, so 503.
     logger.error("Database unavailable during %s %s", request.method, request.url.path, exc_info=error)
-    return _error_response(
+    return _build_error_response(
         HTTPStatus.SERVICE_UNAVAILABLE,
         "SERVICE_UNAVAILABLE",
         "The database is not reachable. Please try again shortly.",
@@ -84,7 +84,7 @@ def _handle_unexpected_error(request: Request, error: Exception) -> JSONResponse
     # The full details go to the server log, for whoever investigates; the
     # client only learns that something went wrong.
     logger.error("Unexpected error during %s %s", request.method, request.url.path, exc_info=error)
-    return _error_response(
+    return _build_error_response(
         HTTPStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "Something went wrong"
     )
 

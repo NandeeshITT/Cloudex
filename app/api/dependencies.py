@@ -41,23 +41,23 @@ def get_current_user(
 ) -> CurrentUser:
     if credentials is None:
         raise AuthenticationError("NOT_AUTHENTICATED", "Please log in")
-    return tokens.verify(credentials.credentials)
+    return tokens.verify_token(credentials.credentials)
 
 
 CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
 
 
-def require_role(*allowed: Role) -> Callable[[CurrentUser], CurrentUser]:
+def require_role(*allowed_roles: Role) -> Callable[[CurrentUser], CurrentUser]:
     """Build a dependency that lets only the given roles through."""
 
-    def check(user: CurrentUserDep) -> CurrentUser:
-        if user.role not in allowed:
+    def check_role(user: CurrentUserDep) -> CurrentUser:
+        if user.role not in allowed_roles:
             raise PermissionDeniedError(
                 "FORBIDDEN", "Your role is not allowed to do this"
             )
         return user
 
-    return check
+    return check_role
 
 
 AdminDep = Annotated[CurrentUser, Depends(require_role(Role.ADMIN))]
@@ -67,7 +67,7 @@ def get_clock() -> Clock:
     return SystemClock()
 
 
-def get_billing(
+def get_billing_service(
     session: SessionDep,
     settings: Annotated[Settings, Depends(get_settings)],
     clock: Annotated[Clock, Depends(get_clock)],
@@ -83,4 +83,4 @@ def get_billing(
     )
 
 
-BillingDep = Annotated[BillingService, Depends(get_billing)]
+BillingDep = Annotated[BillingService, Depends(get_billing_service)]

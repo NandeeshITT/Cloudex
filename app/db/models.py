@@ -28,7 +28,6 @@ from app.domain.enums import (
     Role,
 )
 
-# Column types used by many tables.
 UUIDPrimaryKey = Annotated[
     uuid.UUID, mapped_column(primary_key=True, default=uuid.uuid4)
 ]
@@ -36,20 +35,17 @@ Timestamp = Annotated[datetime, mapped_column(server_default=func.now())]
 Paise = Annotated[int, mapped_column(BigInteger)]
 
 
-def one_of(column: str, allowed: type[StrEnum]) -> CheckConstraint:
+def build_enum_check(column: str, allowed_values: type[StrEnum]) -> CheckConstraint:
     """CHECK that a text column holds one of the enum's values."""
-    values = ", ".join(f"'{item.value}'" for item in allowed)
-    return CheckConstraint(f"{column} IN ({values})", name=f"{column}_valid")
-
-
-# --- People ---
+    quoted_values = ", ".join(f"'{allowed_value.value}'" for allowed_value in allowed_values)
+    return CheckConstraint(f"{column} IN ({quoted_values})", name=f"{column}_valid")
 
 
 class User(Base):
     __tablename__ = "users"
     __table_args__ = (
         CheckConstraint("email = lower(email)", name="email_lowercase"),
-        one_of("role", Role),
+        build_enum_check("role", Role),
     )
 
     id: Mapped[UUIDPrimaryKey]
@@ -95,9 +91,6 @@ class Customer(Base):
     user: Mapped[User] = relationship()
 
 
-# --- Catalog and orders ---
-
-
 class Product(Base):
     __tablename__ = "products"
     __table_args__ = (
@@ -128,8 +121,8 @@ class Order(Base):
     __tablename__ = "orders"
     __table_args__ = (
         UniqueConstraint("customer_id", "client_order_id"),
-        one_of("payment_mode", PaymentMode),
-        one_of("status", OrderStatus),
+        build_enum_check("payment_mode", PaymentMode),
+        build_enum_check("status", OrderStatus),
         CheckConstraint("total_paise > 0", name="total_positive"),
     )
 
@@ -175,12 +168,9 @@ class OrderItem(Base):
     quantity: Mapped[int]
 
 
-# --- Money and history ---
-
-
 class PaymentEvent(Base):
     __tablename__ = "payment_events"
-    __table_args__ = (one_of("status", PaymentEventStatus),)
+    __table_args__ = (build_enum_check("status", PaymentEventStatus),)
 
     id: Mapped[UUIDPrimaryKey]
     # Unique, so a repeated gateway callback cannot be processed twice.
@@ -240,7 +230,7 @@ class DocumentCounter(Base):
 
     __tablename__ = "document_counters"
     __table_args__ = (
-        one_of("doc_type", DocumentType),
+        build_enum_check("doc_type", DocumentType),
         CheckConstraint("period ~ '^[0-9]{4}-[0-9]{2}$'", name="period_format"),
         CheckConstraint("last_number >= 0", name="last_number_valid"),
     )

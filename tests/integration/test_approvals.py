@@ -17,8 +17,8 @@ def offline_order(client, new_customer, new_product, new_partner):
 
     def place(mode: str = "OFFLINE", partner: bool = True) -> tuple[dict, Headers]:
         if partner:
-            p, _ = new_partner(commission_bps=1000)
-            _, headers = new_customer(partner_id=p["id"])
+            new_partner_data, _ = new_partner(commission_bps=1000)
+            _, headers = new_customer(partner_id=new_partner_data["id"])
         else:
             _, headers = new_customer()
         product = new_product(price_paise=1_250_000)
@@ -37,13 +37,10 @@ def offline_order(client, new_customer, new_product, new_partner):
     return place
 
 
-def audit(session: Session, order_id: str, action: str) -> AuditLog:
+def get_audit_entry(session: Session, order_id: str, action: str) -> AuditLog:
     return session.scalars(
         select(AuditLog).where(AuditLog.entity_id == uuid.UUID(order_id), AuditLog.action == action)
     ).one()
-
-
-# --- approving ---
 
 
 def test_approval_pays_the_order_with_invoice_and_commission(
@@ -62,7 +59,7 @@ def test_approval_pays_the_order_with_invoice_and_commission(
     commission = session.scalars(select(CommissionEntry).where(CommissionEntry.invoice_id == invoice.id)).one()
     assert commission.amount_paise == 125_000  # 10% of Rs 12,500
     # Unlike the gateway, a person did this: the audit log records which admin.
-    assert audit(session, order["id"], "ORDER_PAID").actor_user_id == admin_user.id
+    assert get_audit_entry(session, order["id"], "ORDER_PAID").actor_user_id == admin_user.id
 
 
 def test_direct_customer_approval_has_no_commission(client, admin, offline_order, session) -> None:
@@ -79,10 +76,10 @@ def test_direct_customer_approval_has_no_commission(client, admin, offline_order
 def test_online_orders_cannot_be_approved_or_rejected(client, admin, offline_order, session) -> None:
     order, _ = offline_order(mode="ONLINE")
 
-    approve = client.post(f"/api/orders/{order['id']}/approve", headers=admin)
-    reject = client.post(f"/api/orders/{order['id']}/reject", headers=admin)
+    approve_response = client.post(f"/api/orders/{order['id']}/approve", headers=admin)
+    reject_response = client.post(f"/api/orders/{order['id']}/reject", headers=admin)
 
-    for response in (approve, reject):
+    for response in (approve_response, reject_response):
         assert response.status_code == 422
         assert response.json()["error"] == {
             "code": "ONLINE_ORDER",
@@ -91,9 +88,6 @@ def test_online_orders_cannot_be_approved_or_rejected(client, admin, offline_ord
     assert session.scalar(
         select(func.count()).select_from(Invoice).where(Invoice.order_id == uuid.UUID(order["id"]))
     ) == 0
-
-
-# --- rejecting ---
 
 
 def test_rejection_with_a_reason(client, admin, admin_user: User, offline_order, session) -> None:
@@ -110,7 +104,7 @@ def test_rejection_with_a_reason(client, admin, admin_user: User, offline_order,
     assert session.scalar(
         select(func.count()).select_from(Invoice).where(Invoice.order_id == uuid.UUID(order["id"]))
     ) == 0
-    entry = audit(session, order["id"], "ORDER_REJECTED")
+    entry = get_audit_entry(session, order["id"], "ORDER_REJECTED")
     assert entry.actor_user_id == admin_user.id
     assert entry.details == {"from": "PENDING_APPROVAL", "reason": "Bank transfer not received after 7 days"}
 
@@ -121,7 +115,7 @@ def test_rejection_without_a_reason(client, admin, offline_order, session) -> No
     response = client.post(f"/api/orders/{order['id']}/reject", headers=admin)
 
     assert response.json()["status"] == "REJECTED"
-    assert audit(session, order["id"], "ORDER_REJECTED").details["reason"] is None
+    assert get_audit_entry(session, order["id"], "ORDER_REJECTED").details["reason"] is None
 
 
 def test_reason_has_a_length_limit(client, admin, offline_order) -> None:
@@ -132,11 +126,8 @@ def test_reason_has_a_length_limit(client, admin, offline_order) -> None:
     assert response.status_code == 422
 
 
-# --- orders that are no longer waiting ---
-
-
 @pytest.mark.parametrize(
-    ("first", "then", "message"),
+    ("first_action", "second_action", "message"),
     [
         ("approve", "approve", "This order is already paid."),
         ("approve", "reject", "This order is already paid."),
@@ -144,11 +135,11 @@ def test_reason_has_a_length_limit(client, admin, offline_order) -> None:
         ("reject", "reject", "This order was already rejected."),
     ],
 )
-def test_decided_orders_explain_themselves(client, admin, offline_order, first, then, message) -> None:
+def test_decided_orders_explain_themselves(client, admin, offline_order, first_action, second_action, message) -> None:
     order, _ = offline_order()
-    client.post(f"/api/orders/{order['id']}/{first}", headers=admin)
+    client.post(f"/api/orders/{order['id']}/{first_action}", headers=admin)
 
-    response = client.post(f"/api/orders/{order['id']}/{then}", headers=admin)
+    response = client.post(f"/api/orders/{order['id']}/{second_action}", headers=admin)
 
     assert response.status_code == 409
     assert response.json()["error"] == {"code": "INVALID_STATUS_CHANGE", "message": message}
@@ -181,9 +172,6 @@ def test_customer_cannot_cancel_after_rejection(client, admin, offline_order) ->
     response = client.post(f"/api/orders/{order['id']}/cancel", headers=headers)
 
     assert response.json()["error"]["message"] == "This order was rejected by Admin, so there is nothing to cancel."
-
-
-# --- who may do it ---
 
 
 def test_only_admins_approve_or_reject(client, offline_order, new_partner) -> None:

@@ -20,7 +20,7 @@ SAVED_BY_OTHER_REQUEST = SimpleNamespace(id=uuid.uuid4())
 ACTOR = CurrentUser(id=uuid.uuid4(), role=Role.CUSTOMER)
 
 
-def integrity_error(constraint: str) -> IntegrityError:
+def build_integrity_error(constraint: str) -> IntegrityError:
     driver_error = SimpleNamespace(diag=SimpleNamespace(constraint_name=constraint))
     return IntegrityError("INSERT ...", {}, driver_error)  # type: ignore[arg-type]
 
@@ -31,7 +31,7 @@ class Session:
         self.rolled_back = False
 
     def commit(self) -> None:
-        raise integrity_error(self.constraint)
+        raise build_integrity_error(self.constraint)
 
     def rollback(self) -> None:
         self.rolled_back = True
@@ -43,13 +43,13 @@ class Orders:
     def __init__(self) -> None:
         self.lookups = 0
 
-    def find_by_client_id(self, customer_id, client_order_id):
+    def find_order_by_client_id(self, customer_id, client_order_id):
         self.lookups += 1
         return None if self.lookups == 1 else SAVED_BY_OTHER_REQUEST
 
-    def add(self, order) -> None: ...
+    def add_order(self, order) -> None: ...
 
-    def get(self, order_id, scope):
+    def get_order(self, order_id, scope):
         return OrderRow(order=SimpleNamespace(id=order_id), customer_name="C", partner_name=None)
 
 
@@ -57,11 +57,11 @@ def service(session: Session) -> OrderService:
     return OrderService(
         session,  # type: ignore[arg-type]
         Orders(),  # type: ignore[arg-type]
-        SimpleNamespace(get_many=lambda ids: {PRODUCT.id: PRODUCT}),  # type: ignore[arg-type]
-        SimpleNamespace(get_by_user=lambda user_id: CUSTOMER),  # type: ignore[arg-type]
+        SimpleNamespace(get_products_by_id=lambda product_ids: {PRODUCT.id: PRODUCT}),  # type: ignore[arg-type]
+        SimpleNamespace(get_customer_by_user=lambda user_id: CUSTOMER),  # type: ignore[arg-type]
         SimpleNamespace(),  # type: ignore[arg-type]
         SimpleNamespace(create_payment=lambda order_id, amount: "pay_test"),  # type: ignore[arg-type]
-        SimpleNamespace(record=lambda *args, **kwargs: None),  # type: ignore[arg-type]
+        SimpleNamespace(record_action=lambda *args, **kwargs: None),  # type: ignore[arg-type]
     )
 
 
@@ -75,16 +75,16 @@ NEW_ORDER = OrderCreate(
 def test_simultaneous_duplicate_returns_the_order_the_other_request_saved() -> None:
     session = Session(UNIQUE_CLIENT_ORDER)
 
-    placed = service(session).place(ACTOR, NEW_ORDER)
+    placed_order = service(session).place_order(ACTOR, NEW_ORDER)
 
     assert session.rolled_back
-    assert placed.created is False
-    assert placed.row.order.id == SAVED_BY_OTHER_REQUEST.id
+    assert placed_order.created is False
+    assert placed_order.row.order.id == SAVED_BY_OTHER_REQUEST.id
 
 
 def test_other_database_errors_are_not_hidden() -> None:
     session = Session("ck_orders_total_positive")
 
     with pytest.raises(IntegrityError):
-        service(session).place(ACTOR, NEW_ORDER)
+        service(session).place_order(ACTOR, NEW_ORDER)
     assert session.rolled_back

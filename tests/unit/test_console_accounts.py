@@ -47,39 +47,36 @@ class FakeServer:
             return httpx.Response(201, json=PARTNERS[0] | body | {"id": "p-new"})
         if path.endswith("/commission"):
             return httpx.Response(200, json=PARTNERS[1] | body)
-        owner = next((p["full_name"] for p in PARTNERS if p["id"] == body.get("partner_id")), None)
+        owner = next((partner["full_name"] for partner in PARTNERS if partner["id"] == body.get("partner_id")), None)
         return httpx.Response(201, json=CUSTOMERS[0] | body | {"partner_name": owner})
 
 
-def shell_as(role: str) -> tuple[CloudexShell, FakeServer]:
+def build_shell_as(role: str) -> tuple[CloudexShell, FakeServer]:
     server = FakeServer()
     api = ApiClient("http://test", transport=httpx.MockTransport(server))
     api.role, api.email = role, f"{role.lower()}@example.com"
     return CloudexShell(api), server
 
 
-def answer(monkeypatch: pytest.MonkeyPatch, typed: list[str], passwords: list[str]) -> None:
-    typed_iter, password_iter = iter(typed), iter(passwords)
-    monkeypatch.setattr("builtins.input", lambda _: next(typed_iter))
-    monkeypatch.setattr("console.shell.getpass.getpass", lambda _: next(password_iter))
-
-
-# --- partners ---
+def type_answers(monkeypatch: pytest.MonkeyPatch, typed: list[str], passwords: list[str]) -> None:
+    next_answers, next_passwords = iter(typed), iter(passwords)
+    monkeypatch.setattr("builtins.input", lambda _: next(next_answers))
+    monkeypatch.setattr("console.shell.getpass.getpass", lambda _: next(next_passwords))
 
 
 def test_partner_list_shows_percent_and_customer_count(capsys: pytest.CaptureFixture[str]) -> None:
-    shell, _ = shell_as("ADMIN")
+    shell, _ = build_shell_as("ADMIN")
 
     shell.onecmd("partners")
 
-    out = capsys.readouterr().out
-    assert "10.00%" in out and "7.25%" in out
-    assert "p-north" not in out  # row numbers, never IDs
+    output = capsys.readouterr().out
+    assert "10.00%" in output and "7.25%" in output
+    assert "p-north" not in output  # row numbers, never IDs
 
 
 def test_partner_add_sends_basis_points(monkeypatch, capsys) -> None:
-    shell, server = shell_as("ADMIN")
-    answer(monkeypatch, ["East Resellers", "east@example.com", "1 Hill Road", "8.5"], ["Secret123", "Secret123"])
+    shell, server = build_shell_as("ADMIN")
+    type_answers(monkeypatch, ["East Resellers", "east@example.com", "1 Hill Road", "8.5"], ["Secret123", "Secret123"])
 
     shell.onecmd("partner add")
 
@@ -93,8 +90,8 @@ def test_partner_add_sends_basis_points(monkeypatch, capsys) -> None:
 
 
 def test_mismatched_passwords_create_nothing(monkeypatch, capsys) -> None:
-    shell, server = shell_as("ADMIN")
-    answer(monkeypatch, ["East", "east@example.com"], ["Secret123", "Secret124"])
+    shell, server = build_shell_as("ADMIN")
+    type_answers(monkeypatch, ["East", "east@example.com"], ["Secret123", "Secret124"])
 
     shell.onecmd("partner add")
 
@@ -103,10 +100,10 @@ def test_mismatched_passwords_create_nothing(monkeypatch, capsys) -> None:
 
 
 def test_partner_rate_shows_current_value_and_sends_only_a_change(monkeypatch, capsys) -> None:
-    shell, server = shell_as("ADMIN")
+    shell, server = build_shell_as("ADMIN")
     asked: list[str] = []
     replies = iter(["6"])
-    monkeypatch.setattr("builtins.input", lambda q: asked.append(q) or next(replies))
+    monkeypatch.setattr("builtins.input", lambda question: asked.append(question) or next(replies))
 
     shell.onecmd("partners")
     shell.onecmd("partner rate 2")
@@ -117,7 +114,7 @@ def test_partner_rate_shows_current_value_and_sends_only_a_change(monkeypatch, c
 
 
 def test_partner_rate_with_enter_changes_nothing(monkeypatch, capsys) -> None:
-    shell, server = shell_as("ADMIN")
+    shell, server = build_shell_as("ADMIN")
     monkeypatch.setattr("builtins.input", lambda _: "")
 
     shell.onecmd("partners")
@@ -127,11 +124,8 @@ def test_partner_rate_with_enter_changes_nothing(monkeypatch, capsys) -> None:
     assert "No changes made." in capsys.readouterr().out
 
 
-# --- customers ---
-
-
 def test_admin_customer_list_shows_partner_or_centered_hyphen(capsys) -> None:
-    shell, _ = shell_as("ADMIN")
+    shell, _ = build_shell_as("ADMIN")
 
     shell.onecmd("customers")
 
@@ -142,18 +136,18 @@ def test_admin_customer_list_shows_partner_or_centered_hyphen(capsys) -> None:
 
 
 def test_long_address_wraps_instead_of_being_cut(capsys) -> None:
-    shell, _ = shell_as("ADMIN")
+    shell, _ = build_shell_as("ADMIN")
 
     shell.onecmd("customers")
 
-    out = capsys.readouterr().out
+    output = capsys.readouterr().out
     for word in ["Flat", "Sunrise", "Apartments,", "Cross,", "Bengaluru"]:
-        assert word in out
-    assert "..." not in out and "…" not in out
+        assert word in output
+    assert "..." not in output and "…" not in output
 
 
 def test_partner_customer_list_has_no_partner_column(capsys) -> None:
-    shell, _ = shell_as("PARTNER")
+    shell, _ = build_shell_as("PARTNER")
 
     shell.onecmd("customers")
 
@@ -162,10 +156,10 @@ def test_partner_customer_list_has_no_partner_column(capsys) -> None:
 
 
 def test_admin_adds_customer_with_a_partner(monkeypatch, capsys) -> None:
-    shell, server = shell_as("ADMIN")
+    shell, server = build_shell_as("ADMIN")
     asked: list[str] = []
     replies = iter(["Asha Rao", "asha@example.com", "7 Lake View, Pune", "1"])
-    monkeypatch.setattr("builtins.input", lambda q: asked.append(q) or next(replies))
+    monkeypatch.setattr("builtins.input", lambda question: asked.append(question) or next(replies))
     monkeypatch.setattr("console.shell.getpass.getpass", lambda _: "Secret123")
 
     shell.onecmd("customer add")
@@ -176,8 +170,8 @@ def test_admin_adds_customer_with_a_partner(monkeypatch, capsys) -> None:
 
 
 def test_admin_presses_enter_for_no_partner(monkeypatch, capsys) -> None:
-    shell, server = shell_as("ADMIN")
-    answer(monkeypatch, ["Asha Rao", "asha@example.com", "7 Lake View", ""], ["Secret123", "Secret123"])
+    shell, server = build_shell_as("ADMIN")
+    type_answers(monkeypatch, ["Asha Rao", "asha@example.com", "7 Lake View", ""], ["Secret123", "Secret123"])
 
     shell.onecmd("customer add")
 
@@ -186,8 +180,8 @@ def test_admin_presses_enter_for_no_partner(monkeypatch, capsys) -> None:
 
 
 def test_partner_is_never_asked_to_choose_a_partner(monkeypatch) -> None:
-    shell, server = shell_as("PARTNER")
-    answer(monkeypatch, ["Asha Rao", "asha@example.com", "7 Lake View"], ["Secret123", "Secret123"])
+    shell, server = build_shell_as("PARTNER")
+    type_answers(monkeypatch, ["Asha Rao", "asha@example.com", "7 Lake View"], ["Secret123", "Secret123"])
 
     shell.onecmd("customer add")
 
@@ -195,21 +189,18 @@ def test_partner_is_never_asked_to_choose_a_partner(monkeypatch) -> None:
     assert "partner_id" not in server.sent[-1][2]
 
 
-# --- help ---
-
-
 def test_help_shows_new_groups_by_role(capsys) -> None:
-    admin, _ = shell_as("ADMIN")
-    partner, _ = shell_as("PARTNER")
-    customer, _ = shell_as("CUSTOMER")
+    admin, _ = build_shell_as("ADMIN")
+    partner, _ = build_shell_as("PARTNER")
+    customer, _ = build_shell_as("CUSTOMER")
 
     admin.onecmd("help")
-    admin_out = capsys.readouterr().out
+    admin_output = capsys.readouterr().out
     partner.onecmd("help")
-    partner_out = capsys.readouterr().out
+    partner_output = capsys.readouterr().out
     customer.onecmd("help")
-    customer_out = capsys.readouterr().out
+    customer_output = capsys.readouterr().out
 
-    assert "list, add, rate" in admin_out and "customers" in admin_out
-    assert "partners" not in partner_out and "customers" in partner_out
-    assert "partners" not in customer_out and "customers" not in customer_out
+    assert "list, add, rate" in admin_output and "customers" in admin_output
+    assert "partners" not in partner_output and "customers" in partner_output
+    assert "partners" not in customer_output and "customers" not in customer_output

@@ -19,7 +19,7 @@ IST = ZoneInfo("Asia/Kolkata")
 DEC_2026 = datetime(2026, 12, 26, 8, 0, tzinfo=UTC)
 
 
-def billing(session: Session, moment: datetime = DEC_2026) -> BillingService:
+def build_billing_service(session: Session, moment: datetime = DEC_2026) -> BillingService:
     return BillingService(
         session,
         SqlInvoiceRepository(session),
@@ -53,25 +53,22 @@ def place_order(client, new_customer, new_product):
     return place
 
 
-def pay(session: Session, order: Order, moment: datetime = DEC_2026) -> Invoice:
-    invoice = billing(session, moment).mark_paid(order, actor_id=None)
+def pay_order(session: Session, order: Order, moment: datetime = DEC_2026) -> Invoice:
+    invoice = build_billing_service(session, moment).mark_order_paid(order, actor_id=None)
     session.commit()
     return invoice
 
 
-def sequence(number: str) -> int:
+def get_sequence_number(number: str) -> int:
     """INV/2627/000042 -> 42"""
     return int(number.rsplit("/", 1)[1])
-
-
-# --- the invoice ---
 
 
 def test_paid_order_gets_a_complete_invoice(session, place_order, new_partner) -> None:
     partner, _ = new_partner(full_name="North Resellers")
     order = place_order(session, partner_id=partner["id"], price=499_900, quantity=2)
 
-    invoice = pay(session, order)
+    invoice = pay_order(session, order)
 
     assert order.status == "PAID"
     assert invoice.number.startswith("INV/2627/")
@@ -86,7 +83,7 @@ def test_paid_order_gets_a_complete_invoice(session, place_order, new_partner) -
 
 def test_invoice_keeps_billing_details_when_the_customer_changes(session, place_order) -> None:
     order = place_order(session)
-    invoice = pay(session, order)
+    invoice = pay_order(session, order)
     user = session.scalars(select(User).where(User.email == invoice.billing_email)).one()
 
     user.full_name = "Renamed Customer"
@@ -97,23 +94,23 @@ def test_invoice_keeps_billing_details_when_the_customer_changes(session, place_
 
 
 def test_numbers_follow_each_other_without_gaps(session, place_order) -> None:
-    numbers = [sequence(pay(session, place_order(session)).number) for _ in range(3)]
+    numbers = [get_sequence_number(pay_order(session, place_order(session)).number) for _ in range(3)]
 
     assert numbers == [numbers[0], numbers[0] + 1, numbers[0] + 2]
 
 
 def test_a_rolled_back_invoice_does_not_use_up_a_number(session, place_order) -> None:
     """The counter increment is undone with the rest of the transaction: no gap."""
-    first = sequence(pay(session, place_order(session)).number)
+    first = get_sequence_number(pay_order(session, place_order(session)).number)
     order = place_order(session)
 
     savepoint = session.begin_nested()
-    billing(session).mark_paid(order, actor_id=None)  # takes number first + 1 ...
+    build_billing_service(session).mark_order_paid(order, actor_id=None)  # takes number first + 1 ...
     savepoint.rollback()  # ... and gives it back
 
     session.refresh(order)
     assert order.status == "PENDING_PAYMENT"
-    assert sequence(pay(session, place_order(session)).number) == first + 1
+    assert get_sequence_number(pay_order(session, place_order(session)).number) == first + 1
 
 
 def test_financial_year_starts_on_1_april_indian_time(session, place_order) -> None:
@@ -121,11 +118,11 @@ def test_financial_year_starts_on_1_april_indian_time(session, place_order) -> N
     first_minutes_of_april_ist = datetime(2027, 3, 31, 19, 0, tzinfo=UTC)
     last_minute_of_march_ist = datetime(2027, 3, 31, 18, 29, tzinfo=UTC)
 
-    old_year = pay(session, place_order(session), last_minute_of_march_ist)
-    new_year = pay(session, place_order(session), first_minutes_of_april_ist)
+    old_year_invoice = pay_order(session, place_order(session), last_minute_of_march_ist)
+    new_year_invoice = pay_order(session, place_order(session), first_minutes_of_april_ist)
 
-    assert old_year.number.startswith("INV/2627/")
-    assert new_year.number.startswith("INV/2728/")
+    assert old_year_invoice.number.startswith("INV/2627/")
+    assert new_year_invoice.number.startswith("INV/2728/")
 
 
 def test_only_waiting_orders_can_be_paid(session, place_order) -> None:
@@ -135,7 +132,7 @@ def test_only_waiting_orders_can_be_paid(session, place_order) -> None:
     before = session.scalar(select(func.count()).select_from(Invoice))
 
     with pytest.raises(ConflictError):
-        billing(session).mark_paid(order, actor_id=None)
+        build_billing_service(session).mark_order_paid(order, actor_id=None)
     session.rollback()
 
     assert session.scalar(select(func.count()).select_from(Invoice)) == before
@@ -143,7 +140,7 @@ def test_only_waiting_orders_can_be_paid(session, place_order) -> None:
 
 def test_paying_is_audited(session, place_order) -> None:
     order = place_order(session)
-    invoice = pay(session, order)
+    invoice = pay_order(session, order)
 
     entry = session.scalars(
         select(AuditLog).where(AuditLog.entity_id == order.id, AuditLog.action == "ORDER_PAID")
@@ -157,14 +154,11 @@ def test_paying_is_audited(session, place_order) -> None:
     }
 
 
-# --- the commission ledger ---
-
-
 def test_partner_sale_writes_a_commission_entry(session, place_order, new_partner) -> None:
     partner, _ = new_partner(commission_bps=725)
     order = place_order(session, partner_id=partner["id"], price=499_900)
 
-    invoice = pay(session, order)
+    invoice = pay_order(session, order)
 
     entry = invoice.commission
     assert entry is not None
@@ -174,7 +168,7 @@ def test_partner_sale_writes_a_commission_entry(session, place_order, new_partne
 
 
 def test_direct_sale_has_no_commission(session, place_order) -> None:
-    invoice = pay(session, place_order(session))
+    invoice = pay_order(session, place_order(session))
 
     assert invoice.commission is None
 
@@ -184,21 +178,18 @@ def test_rate_change_affects_only_future_invoices(
 ) -> None:
     """Required test: old ledger entries keep the rate they were written with."""
     partner, _ = new_partner(commission_bps=1000)
-    old = pay(session, place_order(session, partner_id=partner["id"], price=100_000))
+    old_invoice = pay_order(session, place_order(session, partner_id=partner["id"], price=100_000))
 
     client.patch(f"/api/partners/{partner['id']}/commission", json={"commission_bps": 500}, headers=admin)
-    new = pay(session, place_order(session, partner_id=partner["id"], price=100_000))
+    new_invoice = pay_order(session, place_order(session, partner_id=partner["id"], price=100_000))
 
-    session.refresh(old.commission)
-    assert (old.commission.commission_bps, old.commission.amount_paise) == (1000, 10_000)
-    assert (new.commission.commission_bps, new.commission.amount_paise) == (500, 5_000)
+    session.refresh(old_invoice.commission)
+    assert (old_invoice.commission.commission_bps, old_invoice.commission.amount_paise) == (1000, 10_000)
+    assert (new_invoice.commission.commission_bps, new_invoice.commission.amount_paise) == (500, 5_000)
     total = session.scalar(
         select(func.sum(CommissionEntry.amount_paise)).where(CommissionEntry.partner_id == uuid.UUID(partner["id"]))
     )
     assert total == 15_000  # partner earnings are the sum of the entries
-
-
-# --- reading invoices through the API ---
 
 
 def test_invoices_are_scoped_like_orders(
@@ -206,21 +197,21 @@ def test_invoices_are_scoped_like_orders(
 ) -> None:
     north, north_headers = new_partner()
     south, _ = new_partner()
-    mine = pay(session, place_order(session, partner_id=north["id"]))
-    theirs = pay(session, place_order(session, partner_id=south["id"]))
+    north_invoice = pay_order(session, place_order(session, partner_id=north["id"]))
+    south_invoice = pay_order(session, place_order(session, partner_id=south["id"]))
 
-    north_list = {i["id"] for i in client.get("/api/invoices", headers=north_headers).json()}
-    admin_list = {i["id"] for i in client.get("/api/invoices", headers=admin).json()}
+    north_list = {invoice["id"] for invoice in client.get("/api/invoices", headers=north_headers).json()}
+    admin_list = {invoice["id"] for invoice in client.get("/api/invoices", headers=admin).json()}
 
-    assert north_list == {str(mine.id)}
-    assert {str(mine.id), str(theirs.id)} <= admin_list
-    assert client.get(f"/api/invoices/{theirs.id}", headers=north_headers).status_code == 404
+    assert north_list == {str(north_invoice.id)}
+    assert {str(north_invoice.id), str(south_invoice.id)} <= admin_list
+    assert client.get(f"/api/invoices/{south_invoice.id}", headers=north_headers).status_code == 404
 
 
 def test_customer_reads_own_invoice_without_commission(session, client, place_order, new_partner, login) -> None:
     partner, _ = new_partner()
     order = place_order(session, partner_id=partner["id"])
-    invoice = pay(session, order)
+    invoice = pay_order(session, order)
     email = invoice.billing_email
 
     response = client.get(f"/api/invoices/{invoice.id}", headers=login(email))
@@ -234,10 +225,10 @@ def test_customer_reads_own_invoice_without_commission(session, client, place_or
 
 
 def test_other_customers_get_404(session, client, place_order, new_customer) -> None:
-    invoice = pay(session, place_order(session))
-    _, stranger = new_customer()
+    invoice = pay_order(session, place_order(session))
+    _, stranger_headers = new_customer()
 
-    response = client.get(f"/api/invoices/{invoice.id}", headers=stranger)
+    response = client.get(f"/api/invoices/{invoice.id}", headers=stranger_headers)
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "INVOICE_NOT_FOUND"

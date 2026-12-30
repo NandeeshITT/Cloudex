@@ -27,17 +27,17 @@ class OrderRow:
 
 
 class OrderRepository(Protocol):
-    def add(self, order: Order) -> None: ...
+    def add_order(self, order: Order) -> None: ...
 
-    def find_by_client_id(self, customer_id: uuid.UUID, client_order_id: uuid.UUID) -> Order | None: ...
+    def find_order_by_client_id(self, customer_id: uuid.UUID, client_order_id: uuid.UUID) -> Order | None: ...
 
-    def get(self, order_id: uuid.UUID, scope: OrderScope) -> OrderRow | None: ...
+    def get_order(self, order_id: uuid.UUID, scope: OrderScope) -> OrderRow | None: ...
 
-    def get_for_update(self, order_id: uuid.UUID, scope: OrderScope) -> Order | None: ...
+    def get_order_for_update(self, order_id: uuid.UUID, scope: OrderScope) -> Order | None: ...
 
-    def get_by_payment_reference_for_update(self, reference: str) -> Order | None: ...
+    def get_order_by_payment_reference_for_update(self, reference: str) -> Order | None: ...
 
-    def list(
+    def list_orders(
         self, scope: OrderScope, status: str | None, limit: int, offset: int
     ) -> list[OrderRow]: ...
 
@@ -46,27 +46,27 @@ class SqlOrderRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
 
-    def add(self, order: Order) -> None:
+    def add_order(self, order: Order) -> None:
         self._session.add(order)
 
-    def find_by_client_id(self, customer_id: uuid.UUID, client_order_id: uuid.UUID) -> Order | None:
+    def find_order_by_client_id(self, customer_id: uuid.UUID, client_order_id: uuid.UUID) -> Order | None:
         return self._session.scalar(
             select(Order).where(
                 Order.customer_id == customer_id, Order.client_order_id == client_order_id
             )
         )
 
-    def get(self, order_id: uuid.UUID, scope: OrderScope) -> OrderRow | None:
-        query = self._with_names().options(selectinload(Order.items)).where(Order.id == order_id)
-        result = self._session.execute(_scoped(query, scope)).first()
+    def get_order(self, order_id: uuid.UUID, scope: OrderScope) -> OrderRow | None:
+        query = self._build_order_query().options(selectinload(Order.items)).where(Order.id == order_id)
+        result = self._session.execute(_limit_to_scope(query, scope)).first()
         return OrderRow(*result) if result else None
 
-    def get_for_update(self, order_id: uuid.UUID, scope: OrderScope) -> Order | None:
+    def get_order_for_update(self, order_id: uuid.UUID, scope: OrderScope) -> Order | None:
         """Lock the order row until commit, so two changes to one order can't overlap."""
-        query = _scoped(select(Order).where(Order.id == order_id), scope).with_for_update()
+        query = _limit_to_scope(select(Order).where(Order.id == order_id), scope).with_for_update()
         return self._session.scalar(query)
 
-    def get_by_payment_reference_for_update(self, reference: str) -> Order | None:
+    def get_order_by_payment_reference_for_update(self, reference: str) -> Order | None:
         """For gateway callbacks: find and lock the order the payment belongs to."""
         query = (
             select(Order)
@@ -76,16 +76,16 @@ class SqlOrderRepository:
         )
         return self._session.scalar(query)
 
-    def list(
+    def list_orders(
         self, scope: OrderScope, status: str | None, limit: int, offset: int
     ) -> list[OrderRow]:
-        query = self._with_names().order_by(Order.number.desc()).limit(limit).offset(offset)
+        query = self._build_order_query().order_by(Order.number.desc()).limit(limit).offset(offset)
         if status is not None:
             query = query.where(Order.status == status)
-        return [OrderRow(*result) for result in self._session.execute(_scoped(query, scope))]
+        return [OrderRow(*result) for result in self._session.execute(_limit_to_scope(query, scope))]
 
     @staticmethod
-    def _with_names() -> Select:
+    def _build_order_query() -> Select:
         customer_user = aliased(User)
         partner_user = aliased(User)
         return (
@@ -97,7 +97,7 @@ class SqlOrderRepository:
         )
 
 
-def _scoped(query: Select, scope: OrderScope) -> Select:
+def _limit_to_scope(query: Select, scope: OrderScope) -> Select:
     if scope.customer_id is not None:
         return query.where(Order.customer_id == scope.customer_id)
     if scope.partner_id is not None:
