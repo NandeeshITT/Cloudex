@@ -1,4 +1,4 @@
-"""Payments: the signed callback, the fake gateway, duplicates and edge cases."""
+"""Payments: the signed callback, the simulated gateway, duplicates and edge cases."""
 
 import json
 import uuid
@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.adapters.signing import create_signature
-from app.api.payments import is_fake_gateway_enabled
+from app.api.payments import is_simulated_gateway_enabled
 from app.db.models import AuditLog, CommissionEntry, Invoice, Order, PaymentEvent
 from tests.integration.conftest import WEBHOOK_SECRET
 
@@ -65,7 +65,7 @@ def test_successful_payment_marks_paid_and_issues_invoice(client, online_order, 
     order, headers = online_order()
 
     response = client.post(
-        "/api/fake-gateway/pay", json={"order_id": order["id"], "outcome": "SUCCEEDED"}, headers=headers
+        "/api/simulated-gateway/pay", json={"order_id": order["id"], "outcome": "SUCCEEDED"}, headers=headers
     )
 
     assert response.status_code == 200
@@ -83,7 +83,7 @@ def test_failed_payment_marks_failed_without_invoice(client, online_order, sessi
     order, headers = online_order()
 
     response = client.post(
-        "/api/fake-gateway/pay", json={"order_id": order["id"], "outcome": "FAILED"}, headers=headers
+        "/api/simulated-gateway/pay", json={"order_id": order["id"], "outcome": "FAILED"}, headers=headers
     )
 
     assert response.json()["order_status"] == "FAILED"
@@ -95,14 +95,14 @@ def test_failed_payment_marks_failed_without_invoice(client, online_order, sessi
     assert entry.actor_user_id is None
 
 
-def test_fake_gateway_checks_the_order(client, online_order, new_customer) -> None:
+def test_simulated_gateway_checks_the_order(client, online_order, new_customer) -> None:
     order, headers = online_order()
     offline, offline_headers = online_order(mode="OFFLINE")
     _, stranger_headers = new_customer()
 
     def pay(order_id: str, customer_headers: Headers):
         return client.post(
-            "/api/fake-gateway/pay", json={"order_id": order_id, "outcome": "SUCCEEDED"}, headers=customer_headers
+            "/api/simulated-gateway/pay", json={"order_id": order_id, "outcome": "SUCCEEDED"}, headers=customer_headers
         )
 
     assert pay(order["id"], stranger_headers).status_code == 404  # not yours
@@ -113,26 +113,26 @@ def test_fake_gateway_checks_the_order(client, online_order, new_customer) -> No
     assert (second_response.status_code, second_response.json()["error"]["code"]) == (409, "NOT_WAITING_FOR_PAYMENT")
 
 
-def test_only_customers_use_the_fake_gateway(client, online_order, admin) -> None:
+def test_only_customers_use_the_simulated_gateway(client, online_order, admin) -> None:
     order, _ = online_order()
 
     response = client.post(
-        "/api/fake-gateway/pay", json={"order_id": order["id"], "outcome": "SUCCEEDED"}, headers=admin
+        "/api/simulated-gateway/pay", json={"order_id": order["id"], "outcome": "SUCCEEDED"}, headers=admin
     )
 
     assert response.status_code == 403
 
 
-def test_fake_gateway_can_be_switched_off(client, online_order) -> None:
+def test_simulated_gateway_can_be_switched_off(client, online_order) -> None:
     order, headers = online_order()
-    client.app.dependency_overrides[is_fake_gateway_enabled] = lambda: False
+    client.app.dependency_overrides[is_simulated_gateway_enabled] = lambda: False
 
     response = client.post(
-        "/api/fake-gateway/pay", json={"order_id": order["id"], "outcome": "SUCCEEDED"}, headers=headers
+        "/api/simulated-gateway/pay", json={"order_id": order["id"], "outcome": "SUCCEEDED"}, headers=headers
     )
 
     assert response.status_code == 404
-    assert response.json()["error"]["code"] == "FAKE_GATEWAY_DISABLED"
+    assert response.json()["error"]["code"] == "SIMULATED_GATEWAY_DISABLED"
 
 
 def test_valid_callback_is_processed(client, online_order) -> None:

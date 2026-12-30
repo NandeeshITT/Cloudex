@@ -5,7 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response, status
 
-from app.adapters.payment_gateway import FakePaymentGateway, PaymentGateway
+from app.adapters.payment_gateway import SimulatedPaymentGateway, PaymentGateway
 from app.adapters.security import CurrentUser
 from app.api.dependencies import AdminDep, BillingDep, CurrentUserDep, SessionDep, require_role
 from app.domain.enums import OrderStatus, Role
@@ -31,7 +31,7 @@ CustomerDep = Annotated[CurrentUser, Depends(require_role(Role.CUSTOMER))]
 
 
 def get_payment_gateway() -> PaymentGateway:
-    return FakePaymentGateway()
+    return SimulatedPaymentGateway()
 
 
 def _build_order_service(

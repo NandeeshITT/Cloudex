@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     payment_webhook_secret: SecretStr = Field(min_length=32)
     # Lets customers mark their own orders paid without paying, for demos only.
     # Off unless switched on, so a deploy that forgets this setting stays safe.
-    fake_gateway_enabled: bool = False
+    simulated_gateway_enabled: bool = False
 
 
 @lru_cache

@@ -1,4 +1,4 @@
-"""The payment gateway's callback, and the fake gateway used for demos and tests."""
+"""The payment gateway's callback, and the simulated gateway used for demos and tests."""
 
 from typing import Annotated
 
@@ -14,8 +14,8 @@ from app.repositories.audit import SqlAuditRepository
 from app.repositories.orders import SqlOrderRepository
 from app.repositories.partners import SqlCustomerRepository, SqlPartnerRepository
 from app.repositories.payments import SqlPaymentEventRepository
-from app.schemas.payments import CallbackResult, FakePayRequest
-from app.services.payments import FakeGatewayService, PaymentService
+from app.schemas.payments import CallbackResult, SimulatedPayRequest
+from app.services.payments import SimulatedGatewayService, PaymentService
 
 router = APIRouter(tags=["payments"])
 
@@ -26,8 +26,8 @@ def get_webhook_secret(settings: SettingsDep) -> str:
     return settings.payment_webhook_secret.get_secret_value()
 
 
-def is_fake_gateway_enabled(settings: SettingsDep) -> bool:
-    return settings.fake_gateway_enabled
+def is_simulated_gateway_enabled(settings: SettingsDep) -> bool:
+    return settings.simulated_gateway_enabled
 
 
 SecretDep = Annotated[str, Depends(get_webhook_secret)]
@@ -60,19 +60,19 @@ async def receive_payment_callback(
     return await run_in_threadpool(service.handle_callback, raw_body, x_signature)
 
 
-@router.post("/api/fake-gateway/pay")
+@router.post("/api/simulated-gateway/pay")
 def simulate_payment_gateway(
-    body: FakePayRequest,
+    body: SimulatedPayRequest,
     customer: Annotated[CurrentUser, Depends(require_role(Role.CUSTOMER))],
     session: SessionDep,
     payments: PaymentServiceDep,
     secret: SecretDep,
-    enabled: Annotated[bool, Depends(is_fake_gateway_enabled)],
+    enabled: Annotated[bool, Depends(is_simulated_gateway_enabled)],
 ) -> CallbackResult:
     """Simulation only: finish paying one of your online orders, succeeding or failing."""
     if not enabled:
-        raise NotFoundError("FAKE_GATEWAY_DISABLED", "The fake payment gateway is switched off")
-    service = FakeGatewayService(
+        raise NotFoundError("SIMULATED_GATEWAY_DISABLED", "The simulated payment gateway is switched off")
+    service = SimulatedGatewayService(
         SqlOrderRepository(session),
         SqlCustomerRepository(session),
         SqlPartnerRepository(session),

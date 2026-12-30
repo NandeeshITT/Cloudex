@@ -1,4 +1,4 @@
-"""Payment callbacks from the gateway, and the fake gateway that sends them.
+"""Payment callbacks from the gateway, and the simulated gateway that sends them.
 
 A gateway may deliver the same "payment succeeded" event more than once, even at
 the same moment. Each event must change the order at most once: one invoice,
@@ -122,7 +122,7 @@ class PaymentService:
         )
 
 
-class FakeGatewayService:
+class SimulatedGatewayService:
     """Stands in for a real gateway: builds a signed event and sends it through
     exactly the same checks as a real callback."""
 

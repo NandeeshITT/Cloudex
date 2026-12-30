@@ -124,7 +124,7 @@ class OrderService:
             items=items,
         )
         if data.payment_mode is PaymentMode.ONLINE:
-            # The fake gateway answers instantly. With a real one, this call would
+            # The simulated gateway answers instantly. With a real one, this call would
             # happen outside the transaction.
             order.payment_reference = self._gateway.create_payment(order.id, total_paise)
 

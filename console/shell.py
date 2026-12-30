@@ -812,7 +812,7 @@ class CloudexShell(cmd.Cmd):
     def _finish_payment(self, order: dict[str, Any]) -> None:
         """Ask the simulated gateway to finish paying; offer a fresh order if it fails."""
         outcome = _ask_simulated_result()
-        result = self.api.post("/api/fake-gateway/pay", {"order_id": order["id"], "outcome": outcome})
+        result = self.api.post("/api/simulated-gateway/pay", {"order_id": order["id"], "outcome": outcome})
         if result["order_status"] == "PAID":
             print(f"Paid {order['number']}. Invoice {result['invoice_number']} created.")
             return
@@ -1058,7 +1058,7 @@ def _read_month(args: list[str]) -> str:
 
 
 def _ask_simulated_result() -> str:
-    """The fake gateway lets you choose the outcome, so both paths can be shown."""
+    """The simulated gateway lets you choose the outcome, so both paths can be shown."""
     while True:
         answer = input("Simulated gateway result, success/fail: ").strip().lower()
         if answer in {"success", "s"}:

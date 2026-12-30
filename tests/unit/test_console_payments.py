@@ -36,7 +36,7 @@ class FakeServer:
         body = json.loads(request.content) if request.content else dict(request.url.params)
         path = request.url.path
         self.sent.append((request.method, path, body))
-        if path == "/api/fake-gateway/pay":
+        if path == "/api/simulated-gateway/pay":
             paid = self.outcome == "PAID"
             return httpx.Response(200, json={
                 "result": "PROCESSED", "order_id": body["order_id"], "order_status": self.outcome,
@@ -79,7 +79,7 @@ def test_pay_lists_only_orders_waiting_for_payment(monkeypatch, capsys) -> None:
     build_shell_as("CUSTOMER", server).onecmd("order pay")
 
     assert get_calls(server, "GET", "/api/orders")[0]["status"] == "PENDING_PAYMENT"
-    assert get_calls(server, "POST", "/api/fake-gateway/pay") == [{"order_id": "o1", "outcome": "SUCCEEDED"}]
+    assert get_calls(server, "POST", "/api/simulated-gateway/pay") == [{"order_id": "o1", "outcome": "SUCCEEDED"}]
     assert "Paid ORD/000007. Invoice INV/2627/000001 created." in capsys.readouterr().out
 
 
@@ -90,7 +90,7 @@ def test_unrecognised_result_is_asked_again(monkeypatch, capsys) -> None:
     build_shell_as("CUSTOMER", server).onecmd("order pay")
 
     assert "Type success or fail." in capsys.readouterr().out
-    assert get_calls(server, "POST", "/api/fake-gateway/pay")[0]["outcome"] == "SUCCEEDED"
+    assert get_calls(server, "POST", "/api/simulated-gateway/pay")[0]["outcome"] == "SUCCEEDED"
 
 
 def test_failed_payment_can_be_placed_again_to_pay_later(monkeypatch, capsys) -> None:
@@ -106,7 +106,7 @@ def test_failed_payment_can_be_placed_again_to_pay_later(monkeypatch, capsys) ->
     assert new_order["items"] == [{"product_id": "p1", "quantity": 1}]
     assert new_order["payment_mode"] == "ONLINE"
     assert "Placed ORD/000008 again. It is waiting for payment. Pay it later with: order pay" in output
-    assert len(get_calls(server, "POST", "/api/fake-gateway/pay")) == 1  # no automatic second attempt
+    assert len(get_calls(server, "POST", "/api/simulated-gateway/pay")) == 1  # no automatic second attempt
     assert "total changed" not in output
 
 
@@ -135,7 +135,7 @@ def test_not_confirming_pays_nothing(monkeypatch, capsys) -> None:
 
     build_shell_as("CUSTOMER", server).onecmd("order pay")
 
-    assert get_calls(server, "POST", "/api/fake-gateway/pay") == []
+    assert get_calls(server, "POST", "/api/simulated-gateway/pay") == []
     assert "Nothing was changed." in capsys.readouterr().out
 
 
@@ -147,7 +147,7 @@ def test_row_that_is_not_waiting_for_payment_is_caught_locally(capsys) -> None:
     shell.onecmd("order pay 1")
 
     assert "ORD/000004 is not waiting for online payment." in capsys.readouterr().out
-    assert get_calls(server, "POST", "/api/fake-gateway/pay") == []
+    assert get_calls(server, "POST", "/api/simulated-gateway/pay") == []
 
 
 PRODUCTS = [{"id": "p1", "name": "Cloud Backup", "price_paise": 499_900, "payment_modes": ["ONLINE"], "is_archived": False}]
@@ -174,7 +174,7 @@ def test_pay_now_after_placing(monkeypatch, capsys) -> None:
 
     build_shell_as("CUSTOMER", server).onecmd("order place")
 
-    assert get_calls(server, "POST", "/api/fake-gateway/pay")[0]["order_id"] == "o2"
+    assert get_calls(server, "POST", "/api/simulated-gateway/pay")[0]["order_id"] == "o2"
     assert "Paid ORD/000008" in capsys.readouterr().out
 
 
@@ -184,7 +184,7 @@ def test_pay_later_after_placing(monkeypatch, capsys) -> None:
 
     build_shell_as("CUSTOMER", server).onecmd("order place")
 
-    assert get_calls(server, "POST", "/api/fake-gateway/pay") == []
+    assert get_calls(server, "POST", "/api/simulated-gateway/pay") == []
     assert "ORD/000008 is waiting for payment. Pay it later with: order pay" in capsys.readouterr().out
 
 

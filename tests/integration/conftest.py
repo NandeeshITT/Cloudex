@@ -12,7 +12,7 @@ from app.adapters.security import CurrentUser, TokenService
 from app.db.models import User
 from app.domain.enums import Role
 from app.api.dependencies import get_token_service
-from app.api.payments import is_fake_gateway_enabled, get_webhook_secret
+from app.api.payments import is_simulated_gateway_enabled, get_webhook_secret
 from app.config import get_settings
 from app.db.session import get_session
 from app.main import create_app
@@ -164,5 +164,5 @@ def client(session: Session, tokens: TokenService) -> TestClient:
     app.dependency_overrides[get_token_service] = lambda: tokens
     # Tests don't depend on the payment settings in your .env.
     app.dependency_overrides[get_webhook_secret] = lambda: WEBHOOK_SECRET
-    app.dependency_overrides[is_fake_gateway_enabled] = lambda: True
+    app.dependency_overrides[is_simulated_gateway_enabled] = lambda: True
     return TestClient(app)

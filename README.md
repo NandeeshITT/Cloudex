@@ -226,7 +226,7 @@ With the server running, start the console client in a second terminal:
 python -m console
 ```
 
-Online payments go through a **simulated gateway**: `order pay` lets you choose whether the payment succeeds or fails. It signs its callback exactly as a real gateway would, and the callback goes through the same checks. It is off by default; `.env.example` switches it on for local use with `FAKE_GATEWAY_ENABLED=true`. Never switch it on in production: customers could mark their own orders paid.
+Online payments go through a **simulated gateway**: `order pay` lets you choose whether the payment succeeds or fails. It signs its callback exactly as a real gateway would, and the callback goes through the same checks. It is off by default; `.env.example` switches it on for local use with `SIMULATED_GATEWAY_ENABLED=true`. Never switch it on in production: customers could mark their own orders paid.
 
 ## Test
 

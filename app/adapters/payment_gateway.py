@@ -1,4 +1,4 @@
-"""Payment gateway: the interface, and a fake one for Phase 1.
+"""Payment gateway: the interface, and a simulated one for Phase 1.
 
 A real gateway would be another class with the same create_payment method,
 so the order code would not change.
@@ -14,7 +14,7 @@ class PaymentGateway(Protocol):
         ...
 
 
-class FakePaymentGateway:
+class SimulatedPaymentGateway:
     """Hands out references without contacting anyone.
 
     The payments feature adds the other half: a simulated "payment succeeded"
