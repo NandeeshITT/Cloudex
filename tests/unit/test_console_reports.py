@@ -30,9 +30,6 @@ PARTNERS = [{"id": "p1", "full_name": "North Resellers", "email": "n@example.com
              "customer_count": 1, "address": "1 Road"}]
 
 
-# --- the pages ---
-
-
 def test_month_heading_knows_the_length_of_each_month() -> None:
     assert build_month_heading("2026-12") == ("DECEMBER 2026", "1 Dec 2026 to 31 Dec 2026, Indian time")
     assert build_month_heading("2027-02") == ("FEBRUARY 2027", "1 Feb 2027 to 28 Feb 2027, Indian time")
@@ -99,9 +96,6 @@ def test_long_partner_name_wraps_inside_its_column() -> None:
 
     assert all(len(line) == 70 for line in page)
     assert "Limited" in "\n".join(page)
-
-
-# --- the commands ---
 
 
 class FakeServer:

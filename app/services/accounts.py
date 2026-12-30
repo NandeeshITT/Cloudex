@@ -47,8 +47,6 @@ class AccountService:
         self._customers = customers
         self._audit = audit
 
-    # --- partners (admin only; the API checks the role) ---
-
     def create_partner(self, actor: CurrentUser, data: PartnerCreate) -> PartnerRow:
         user = self._add_user(data, Role.PARTNER)
         partner = Partner(
@@ -95,8 +93,6 @@ class AccountService:
             self._commit()
         return self._get_partner_row(partner.id)
 
-    # --- customers (admin or partner) ---
-
     def create_customer(self, actor: CurrentUser, data: CustomerCreate) -> CustomerRow:
         partner_id = self._choose_partner_for_new_customer(actor, data.partner_id)
         user = self._add_user(data, Role.CUSTOMER)
@@ -128,8 +124,6 @@ class AccountService:
         if actor.role is Role.ADMIN:
             return self._customers.list_customers(None, limit, offset)
         return self._customers.list_customers(self._get_own_partner(actor).id, limit, offset)
-
-    # --- helpers ---
 
     def _choose_partner_for_new_customer(
         self, actor: CurrentUser, requested_partner_id: uuid.UUID | None

@@ -9,7 +9,6 @@ from app.domain.errors import ConflictError
 MAX_LINES = 20  # lines in one request, as sent
 MAX_QUANTITY = 100  # per product, after combining repeated lines
 
-# The only status changes allowed. Anything not listed here is refused.
 _ALLOWED_STATUS_CHANGES: dict[OrderStatus, frozenset[OrderStatus]] = {
     OrderStatus.PENDING_PAYMENT: frozenset(
         {OrderStatus.PAID, OrderStatus.FAILED, OrderStatus.CANCELLED}

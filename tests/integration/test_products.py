@@ -193,9 +193,6 @@ def test_only_admin_can_unarchive(
     assert response.status_code == 403
 
 
-# --- Audit log ---
-
-
 def test_create_records_who_did_it_and_what(
     client: TestClient, admin: dict[str, str], admin_user: User, session: Session
 ) -> None:
@@ -282,9 +279,6 @@ def test_unknown_product_gives_404(client: TestClient, admin: dict[str, str]) ->
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "PRODUCT_NOT_FOUND"
-
-
-# --- paging ---
 
 
 def test_product_pages_cover_everything_once(client: TestClient, admin: dict[str, str]) -> None:

@@ -64,9 +64,6 @@ def type_answers(monkeypatch: pytest.MonkeyPatch, typed: list[str], passwords: l
     monkeypatch.setattr("console.shell.getpass.getpass", lambda _: next(next_passwords))
 
 
-# --- partners ---
-
-
 def test_partner_list_shows_percent_and_customer_count(capsys: pytest.CaptureFixture[str]) -> None:
     shell, _ = build_shell_as("ADMIN")
 
@@ -125,9 +122,6 @@ def test_partner_rate_with_enter_changes_nothing(monkeypatch, capsys) -> None:
 
     assert all(method == "GET" for method, _, _ in server.sent)
     assert "No changes made." in capsys.readouterr().out
-
-
-# --- customers ---
 
 
 def test_admin_customer_list_shows_partner_or_centered_hyphen(capsys) -> None:
@@ -193,9 +187,6 @@ def test_partner_is_never_asked_to_choose_a_partner(monkeypatch) -> None:
 
     assert [path for _, path, _ in server.sent] == ["/api/customers"]
     assert "partner_id" not in server.sent[-1][2]
-
-
-# --- help ---
 
 
 def test_help_shows_new_groups_by_role(capsys) -> None:

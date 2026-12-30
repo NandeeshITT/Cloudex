@@ -65,9 +65,6 @@ def get_posted_orders(server: FakeServer) -> list[dict]:
     return [body for method, path, body in server.sent if method == "POST" and path == "/api/orders"]
 
 
-# --- placing ---
-
-
 def test_place_combines_repeats_asks_for_mode_and_confirms(monkeypatch, capsys) -> None:
     shell, server = build_shell_as("CUSTOMER")
     asked = type_in(monkeypatch, ["1", "2", "1", "", "", "offline", "y", "n"])
@@ -175,9 +172,6 @@ def test_summary_shows_lines_and_total(monkeypatch, capsys) -> None:
     assert "Rs 9,998.00" in output and "Rs 11,197.00" in output  # 2 x 4,999 and the total
 
 
-# --- listing and showing ---
-
-
 def test_customer_list_has_no_customer_column_and_uses_plain_words(capsys) -> None:
     shell, _ = build_shell_as("CUSTOMER")
 
@@ -255,9 +249,6 @@ def test_show_uses_the_row_number(capsys) -> None:
     assert "ORD/000007" in output and "Cloud Backup" in output and "Total" in output
 
 
-# --- cancelling ---
-
-
 def test_cancel_asks_first(monkeypatch, capsys) -> None:
     shell, server = build_shell_as("CUSTOMER")
     asked = type_in(monkeypatch, ["y"])
@@ -279,9 +270,6 @@ def test_cancel_answered_no_changes_nothing(monkeypatch, capsys) -> None:
 
     assert all(path != "/api/orders/o1/cancel" for _, path, _ in server.sent)
     assert "Nothing was changed." in capsys.readouterr().out
-
-
-# --- help ---
 
 
 def test_help_shows_place_and_cancel_only_to_customers(capsys) -> None:

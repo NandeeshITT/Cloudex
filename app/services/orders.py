@@ -80,8 +80,6 @@ class OrderService:
         self._gateway = gateway
         self._audit = audit
 
-    # --- placing ---
-
     def place_order(self, actor: CurrentUser, data: OrderCreate) -> PlacedOrder:
         customer = self._customers.get_customer_by_user(actor.id)
         if customer is None:
@@ -127,7 +125,7 @@ class OrderService:
         )
         if data.payment_mode is PaymentMode.ONLINE:
             # The fake gateway answers instantly. With a real one, this call would
-            # happen outside the transaction (see the outbox idea in the spec).
+            # happen outside the transaction.
             order.payment_reference = self._gateway.create_payment(order.id, total_paise)
 
         self._orders.add_order(order)
@@ -180,8 +178,6 @@ class OrderService:
                 f"{chosen_mode.value.title()} payment is not available for: {blocked_product_names}",
             )
 
-    # --- viewing ---
-
     def list_orders(
         self, actor: CurrentUser, status: OrderStatus | None, limit: int, offset: int
     ) -> list[OrderRow]:
@@ -192,8 +188,6 @@ class OrderService:
         if order_row is None:
             raise _build_order_not_found_error()  # also when it exists but isn't theirs: 404, not 403
         return order_row
-
-    # --- cancelling ---
 
     def cancel_order(self, actor: CurrentUser, order_id: uuid.UUID) -> OrderRow:
         """A customer cancels their own unpaid order."""
@@ -212,8 +206,6 @@ class OrderService:
         )
         self._session.commit()
         return self.get_order(actor, order_id)
-
-    # --- helpers ---
 
     def _get_scope(self, actor: CurrentUser) -> OrderScope:
         return get_order_scope(actor, self._customers, self._partners)

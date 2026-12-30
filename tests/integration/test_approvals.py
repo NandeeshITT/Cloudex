@@ -43,9 +43,6 @@ def get_audit_entry(session: Session, order_id: str, action: str) -> AuditLog:
     ).one()
 
 
-# --- approving ---
-
-
 def test_approval_pays_the_order_with_invoice_and_commission(
     client, admin, admin_user: User, offline_order, session
 ) -> None:
@@ -93,9 +90,6 @@ def test_online_orders_cannot_be_approved_or_rejected(client, admin, offline_ord
     ) == 0
 
 
-# --- rejecting ---
-
-
 def test_rejection_with_a_reason(client, admin, admin_user: User, offline_order, session) -> None:
     order, _ = offline_order()
 
@@ -130,9 +124,6 @@ def test_reason_has_a_length_limit(client, admin, offline_order) -> None:
     response = client.post(f"/api/orders/{order['id']}/reject", json={"reason": "x" * 501}, headers=admin)
 
     assert response.status_code == 422
-
-
-# --- orders that are no longer waiting ---
 
 
 @pytest.mark.parametrize(
@@ -181,9 +172,6 @@ def test_customer_cannot_cancel_after_rejection(client, admin, offline_order) ->
     response = client.post(f"/api/orders/{order['id']}/cancel", headers=headers)
 
     assert response.json()["error"]["message"] == "This order was rejected by Admin, so there is nothing to cancel."
-
-
-# --- who may do it ---
 
 
 def test_only_admins_approve_or_reject(client, offline_order, new_partner) -> None:

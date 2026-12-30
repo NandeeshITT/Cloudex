@@ -64,9 +64,6 @@ def get_sequence_number(number: str) -> int:
     return int(number.rsplit("/", 1)[1])
 
 
-# --- the invoice ---
-
-
 def test_paid_order_gets_a_complete_invoice(session, place_order, new_partner) -> None:
     partner, _ = new_partner(full_name="North Resellers")
     order = place_order(session, partner_id=partner["id"], price=499_900, quantity=2)
@@ -157,9 +154,6 @@ def test_paying_is_audited(session, place_order) -> None:
     }
 
 
-# --- the commission ledger ---
-
-
 def test_partner_sale_writes_a_commission_entry(session, place_order, new_partner) -> None:
     partner, _ = new_partner(commission_bps=725)
     order = place_order(session, partner_id=partner["id"], price=499_900)
@@ -196,9 +190,6 @@ def test_rate_change_affects_only_future_invoices(
         select(func.sum(CommissionEntry.amount_paise)).where(CommissionEntry.partner_id == uuid.UUID(partner["id"]))
     )
     assert total == 15_000  # partner earnings are the sum of the entries
-
-
-# --- reading invoices through the API ---
 
 
 def test_invoices_are_scoped_like_orders(

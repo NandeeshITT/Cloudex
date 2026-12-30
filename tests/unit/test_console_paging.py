@@ -63,9 +63,6 @@ def type_in(monkeypatch: pytest.MonkeyPatch, answers: list[str]) -> list[str]:
     return asked
 
 
-# --- lists ---
-
-
 @pytest.mark.parametrize(
     ("command", "first_page_note"),
     [
@@ -123,9 +120,6 @@ def test_bad_options_are_explained(command: str, message: str, capsys) -> None:
 
     assert message in capsys.readouterr().out
     assert server.offsets == []
-
-
-# --- choosing a row from a later page ---
 
 
 def test_order_can_hold_products_from_different_pages(monkeypatch, capsys) -> None:

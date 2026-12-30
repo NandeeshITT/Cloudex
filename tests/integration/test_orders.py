@@ -32,9 +32,6 @@ def customer(new_customer):
     return new_customer()
 
 
-# --- placing ---
-
-
 def test_online_order_waits_for_payment(client, customer, new_product) -> None:
     _, headers = customer
     backup = new_product(name="Cloud Backup", price_paise=499_900)
@@ -196,9 +193,6 @@ def test_placing_an_order_needs_login(client, new_product, session: Session) -> 
     assert session.scalar(select(func.count()).select_from(Order)) == before
 
 
-# --- scoping: who sees which orders ---
-
-
 def test_customers_see_only_their_own_orders(client, new_customer, new_product) -> None:
     _, alice_headers = new_customer()
     _, bob_headers = new_customer()
@@ -246,10 +240,7 @@ def test_status_filter_and_paging(client, customer, new_product, admin) -> None:
     first_page = client.get("/api/orders?limit=1", headers=headers).json()
 
     assert [order["id"] for order in pending_approval] == [offline["id"]]
-    assert [order["id"] for order in first_page] == [newest["id"]]  # newest first
-
-
-# --- cancelling ---
+    assert [order["id"] for order in first_page] == [newest["id"]]
 
 
 def test_customer_cancels_an_unpaid_order(client, customer, new_product, session: Session) -> None:
@@ -282,7 +273,7 @@ def test_finished_orders_explain_why_they_cannot_be_cancelled(
     _, headers = customer
     mode = "OFFLINE" if status == "REJECTED" else "ONLINE"
     order = place_order(client, headers, [(new_product()["id"], 1)], mode=mode).json()
-    # Payments and approvals don't exist yet, so put the order in that state directly.
+    # Set the status directly: this test is only about the cancel message.
     session.get(Order, uuid.UUID(order["id"])).status = status
     session.commit()
 
@@ -300,9 +291,6 @@ def test_nobody_cancels_someone_elses_order(client, new_customer, new_product, a
     assert client.post(f"/api/orders/{order['id']}/cancel", headers=bob_headers).status_code == 404
     assert client.post(f"/api/orders/{order['id']}/cancel", headers=admin).status_code == 403
     assert client.post(f"/api/orders/{order['id']}/cancel", headers=new_partner()[1]).status_code == 403
-
-
-# --- audit ---
 
 
 def test_placing_and_cancelling_are_audited(client, customer, new_product, session: Session) -> None:

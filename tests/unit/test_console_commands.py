@@ -83,7 +83,7 @@ def test_unknown_action_shows_the_group_commands(group: str, capsys) -> None:
 
     output = capsys.readouterr().out
     assert "Unknown action 'delete'." in output
-    assert f"{group} add" in output  # the group's commands are listed
+    assert f"{group} add" in output
     assert "Did you mean" not in output  # "delete" is not close to any action
     assert calls == []
 

@@ -14,11 +14,11 @@ def test_signature_made_with_the_secret_is_valid() -> None:
 @pytest.mark.parametrize(
     ("body", "signature"),
     [
-        (BODY.replace(b"SUCCEEDED", b"FAILED"), create_signature(BODY, SECRET)),  # message changed
-        (BODY, create_signature(BODY, "someone-elses-secret-long-enough-1")),  # wrong secret
-        (BODY, None),  # no signature
+        (BODY.replace(b"SUCCEEDED", b"FAILED"), create_signature(BODY, SECRET)),
+        (BODY, create_signature(BODY, "someone-elses-secret-long-enough-1")),
+        (BODY, None),
         (BODY, ""),
-        (BODY, create_signature(BODY, SECRET)[:-1] + "0"),  # one character off
+        (BODY, create_signature(BODY, SECRET)[:-1] + "0"),
     ],
     ids=["changed message", "wrong secret", "missing", "empty", "one character off"],
 )

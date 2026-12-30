@@ -28,7 +28,6 @@ from app.domain.enums import (
     Role,
 )
 
-# Column types used by many tables.
 UUIDPrimaryKey = Annotated[
     uuid.UUID, mapped_column(primary_key=True, default=uuid.uuid4)
 ]
@@ -40,9 +39,6 @@ def build_enum_check(column: str, allowed_values: type[StrEnum]) -> CheckConstra
     """CHECK that a text column holds one of the enum's values."""
     quoted_values = ", ".join(f"'{allowed_value.value}'" for allowed_value in allowed_values)
     return CheckConstraint(f"{column} IN ({quoted_values})", name=f"{column}_valid")
-
-
-# --- People ---
 
 
 class User(Base):
@@ -93,9 +89,6 @@ class Customer(Base):
 
     # Tells SQLAlchemy a customer needs its user, so the user is inserted first.
     user: Mapped[User] = relationship()
-
-
-# --- Catalog and orders ---
 
 
 class Product(Base):
@@ -173,9 +166,6 @@ class OrderItem(Base):
     product_name: Mapped[str]
     unit_price_paise: Mapped[Paise]
     quantity: Mapped[int]
-
-
-# --- Money and history ---
 
 
 class PaymentEvent(Base):

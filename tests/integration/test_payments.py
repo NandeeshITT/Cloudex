@@ -61,9 +61,6 @@ def count_rows(session: Session, model, *where) -> int:
     return session.scalar(select(func.count()).select_from(model).where(*where))
 
 
-# --- the fake gateway (what "order pay" uses) ---
-
-
 def test_successful_payment_marks_paid_and_issues_invoice(client, online_order, session) -> None:
     order, headers = online_order()
 
@@ -136,9 +133,6 @@ def test_fake_gateway_can_be_switched_off(client, online_order) -> None:
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "FAKE_GATEWAY_DISABLED"
-
-
-# --- the real callback ---
 
 
 def test_valid_callback_is_processed(client, online_order) -> None:

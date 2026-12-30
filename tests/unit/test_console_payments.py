@@ -72,9 +72,6 @@ def get_calls(server: FakeServer, method: str, path: str) -> list[dict]:
     return [body for sent_method, sent_path, body in server.sent if (sent_method, sent_path) == (method, path)]
 
 
-# --- order pay ---
-
-
 def test_pay_lists_only_orders_waiting_for_payment(monkeypatch, capsys) -> None:
     server = FakeServer()
     type_in(monkeypatch, ["1", "y", "success"])
@@ -153,9 +150,6 @@ def test_row_that_is_not_waiting_for_payment_is_caught_locally(capsys) -> None:
     assert get_calls(server, "POST", "/api/fake-gateway/pay") == []
 
 
-# --- "Pay it now?" after placing ---
-
-
 PRODUCTS = [{"id": "p1", "name": "Cloud Backup", "price_paise": 499_900, "payment_modes": ["ONLINE"], "is_archived": False}]
 
 
@@ -194,9 +188,6 @@ def test_pay_later_after_placing(monkeypatch, capsys) -> None:
     assert "ORD/000008 is waiting for payment. Pay it later with: order pay" in capsys.readouterr().out
 
 
-# --- invoices ---
-
-
 def test_invoice_list_columns_follow_the_role(capsys) -> None:
     for role, has_customer, has_partner in [("CUSTOMER", False, False), ("PARTNER", True, False), ("ADMIN", True, True)]:
         build_shell_as(role, FakeServer()).onecmd("invoices")
@@ -227,13 +218,10 @@ def test_invoice_list_has_no_status_option(capsys) -> None:
     assert server.sent == []
 
 
-# --- the invoice page itself ---
-
-
 def test_invoice_page_layout() -> None:
     page = build_invoice_page(INVOICE, ASCII).splitlines()
 
-    assert all(len(line) == 70 for line in page)  # a fixed-width page
+    assert all(len(line) == 70 for line in page)
     assert page[0] == "+" + "-" * 68 + "+"
     assert "INVOICE" in page[2] and page[2].strip("| ").startswith("INVOICE")
     assert any("Cloudex" in line and "Invoice  INV/2627/000001" in line for line in page)
@@ -261,9 +249,6 @@ def test_long_text_wraps_inside_the_page() -> None:
 
     assert all(len(line) == 70 for line in page)
     assert "Bengaluru 560001" in "\n".join(page) and "archiving" in "\n".join(page)
-
-
-# --- help ---
 
 
 def test_help_has_invoices_for_everyone_and_pay_for_customers(capsys) -> None:

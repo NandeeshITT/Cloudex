@@ -30,7 +30,7 @@ def test_interrupting_a_question_cancels_only_that_command(interruption, monkeyp
 
     assert stop is False  # the console keeps running
     assert "Cancelled." in capsys.readouterr().out
-    assert shell.api.role == "ADMIN"  # still logged in
+    assert shell.api.role == "ADMIN"
 
 
 def test_unexpected_reply_does_not_crash_the_console(capsys) -> None:

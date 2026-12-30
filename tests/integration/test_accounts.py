@@ -52,9 +52,6 @@ def partner_login(client: TestClient, admin: Headers) -> Callable[[], tuple[dict
     return make
 
 
-# --- partners ---
-
-
 def test_admin_creates_partner_who_can_then_log_in(client: TestClient, admin: Headers) -> None:
     partner = create_partner(
         client, admin, email="North@Example.com", commission_bps=725, address="  4 Beach Road  "
@@ -127,9 +124,6 @@ def test_unknown_partner_gives_404(client: TestClient, admin: Headers) -> None:
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "PARTNER_NOT_FOUND"
-
-
-# --- customers ---
 
 
 def test_admin_creates_direct_and_partner_customers(client: TestClient, admin: Headers) -> None:
@@ -229,9 +223,6 @@ def test_customer_creation_is_audited_with_the_creator(
     assert "password" not in str(entry.details).lower()
 
 
-# --- shared rules ---
-
-
 def test_email_must_be_unique_across_all_accounts(client: TestClient, admin: Headers) -> None:
     create_partner(client, admin, email="taken@example.com")
 
@@ -268,9 +259,6 @@ def test_failed_creation_saves_nothing(client: TestClient, admin: Headers, sessi
     assert session.scalars(select(User).where(User.full_name == "Copy")).all() == []
     created = session.scalars(select(AuditLog).where(AuditLog.action == "PARTNER_CREATED")).all()
     assert len(created) == 1
-
-
-# --- paging ---
 
 
 def test_partner_pages_cover_same_named_partners_once(client: TestClient, admin: Headers) -> None:

@@ -87,9 +87,6 @@ def parse_percent(text: str) -> int:
     return int(percent * 100)
 
 
-# --- Boxes and tables ---
-
-
 @dataclass(frozen=True)
 class BoxStyle:
     line: str

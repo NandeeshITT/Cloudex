@@ -46,9 +46,6 @@ def sale(session: Session, client, new_product):
     return make
 
 
-# --- revenue (admin) ---
-
-
 def test_revenue_splits_direct_and_partner_sales(client, admin, new_partner, new_customer, sale) -> None:
     north, _ = new_partner(full_name="North Resellers", commission_bps=1000)
     _, north_customer_headers = new_customer(partner_id=north["id"])
@@ -125,9 +122,6 @@ def test_only_admins_see_revenue(client, new_partner, new_customer) -> None:
         assert client.get("/api/reports/revenue?month=2030-12", headers=headers).status_code == 403
 
 
-# --- commission (partner, admin) ---
-
-
 def test_partner_sees_their_month_and_all_time_commission(
     client, admin, new_partner, new_customer, sale
 ) -> None:
@@ -189,9 +183,6 @@ def test_customers_cannot_see_commission(client, new_customer) -> None:
     assert client.get("/api/reports/commission?month=2030-12", headers=new_customer()[1]).status_code == 403
 
 
-# --- spend (customer) ---
-
-
 def test_customer_spend_and_products_bought(client, admin, new_customer, new_product, sale) -> None:
     _, customer_headers = new_customer()
     _, someone_else_headers = new_customer()
@@ -200,7 +191,7 @@ def test_customer_spend_and_products_bought(client, admin, new_customer, new_pro
     sale(customer_headers, 0, MID_DECEMBER, quantity=2, product=backup)
     sale(customer_headers, 0, HALF_PAST_MIDNIGHT_1_JAN_IST, quantity=1, product=backup)
     sale(customer_headers, 0, MID_DECEMBER, quantity=3, product=mail)
-    sale(someone_else_headers, 0, MID_DECEMBER, quantity=5, product=backup)  # not theirs
+    sale(someone_else_headers, 0, MID_DECEMBER, quantity=5, product=backup)
 
     report = client.get("/api/reports/spend", headers=customer_headers).json()
 
@@ -236,7 +227,7 @@ def test_monthly_spend_counts_only_that_month(client, new_customer, new_product,
     mail = new_product(name="Email Hosting", price_paise=20_000)
     sale(customer_headers, 0, MID_DECEMBER, quantity=2, product=backup)
     sale(customer_headers, 0, LAST_MINUTE_OF_DECEMBER_IST, quantity=1, product=mail)
-    sale(customer_headers, 0, HALF_PAST_MIDNIGHT_1_JAN_IST, quantity=1, product=backup)  # January
+    sale(customer_headers, 0, HALF_PAST_MIDNIGHT_1_JAN_IST, quantity=1, product=backup)
 
     december = client.get("/api/reports/spend?month=2030-12", headers=customer_headers).json()
     january = client.get("/api/reports/spend?month=2031-01", headers=customer_headers).json()

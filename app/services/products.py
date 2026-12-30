@@ -95,7 +95,7 @@ class ProductService:
             if before[field] != after[field]
         }
         if not changes:
-            return product  # nothing really changed, so nothing to save or record
+            return product
         self._audit.record_action(actor_id, AuditAction.PRODUCT_UPDATED, _ENTITY_TYPE, product.id, changes)
         self._commit()
         return product

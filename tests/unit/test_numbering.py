@@ -43,9 +43,6 @@ def test_order_number_format() -> None:
     assert format_order_number(123) == "ORD/000123"
 
 
-# --- bad input is refused, not turned into a wrong number ---
-
-
 def test_financial_year_needs_a_time_zone() -> None:
     with pytest.raises(ValueError, match="time zone"):
         get_financial_year(datetime(2027, 3, 31, 19, 0), IST)

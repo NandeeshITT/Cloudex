@@ -6,7 +6,7 @@ import textwrap
 from console.formatting import BoxStyle, detect_box_style
 
 CONTENT_WIDTH = 64  # characters of content; with margins and frame, 70 in all
-COLUMN_GAP = 2  # spaces between columns
+COLUMN_GAP = 2
 
 
 def wrap_text(text: str, width: int) -> list[str]:

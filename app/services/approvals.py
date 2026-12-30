@@ -13,7 +13,6 @@ from app.repositories.audit import AuditRepository
 from app.repositories.orders import OrderRepository, OrderRow, OrderScope
 from app.services.billing import BillingService
 
-# Plain explanations when an order is no longer waiting for approval.
 _ALREADY_DECIDED = {
     OrderStatus.PAID: "This order is already paid.",
     OrderStatus.REJECTED: "This order was already rejected.",

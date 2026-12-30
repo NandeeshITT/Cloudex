@@ -34,4 +34,4 @@ class FakePayRequest(BaseModel):
     """Ask the fake gateway to finish paying one of your orders."""
 
     order_id: uuid.UUID
-    outcome: PaymentEventStatus  # SUCCEEDED or FAILED: you choose, for demos and tests
+    outcome: PaymentEventStatus

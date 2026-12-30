@@ -27,10 +27,9 @@ from console.formatting import (
 
 PAYMENT_MODES_BY_WORD = {"online": ["ONLINE"], "offline": ["OFFLINE"], "both": ["ONLINE", "OFFLINE"]}
 ADDRESS_WIDTH = 30  # longer addresses wrap onto extra lines in tables
-PAGE_SIZE = 50  # rows per page, in every list
+PAGE_SIZE = 50
 MAX_QUANTITY = 100
 
-# Order statuses in plain words for tables.
 STATUS_WORDS = {
     "PENDING_PAYMENT": "waiting for payment",
     "PENDING_APPROVAL": "waiting for approval",
@@ -39,8 +38,6 @@ STATUS_WORDS = {
     "REJECTED": "rejected",
     "CANCELLED": "cancelled",
 }
-
-# --- Help: grouped, and showing each user only the commands their role can use ---
 
 EVERYONE = frozenset({"ADMIN", "PARTNER", "CUSTOMER"})
 ADMIN = frozenset({"ADMIN"})
@@ -173,8 +170,6 @@ class CloudexShell(cmd.Cmd):
         self.intro = draw_box("Cloudex", ["Billing and reseller console", "Type 'help' to begin"])
         self._update_prompt()
 
-    # --- plumbing ---
-
     def onecmd(self, line: str) -> bool:
         """Run one command. Whatever goes wrong, report it and stay at the prompt."""
         try:
@@ -230,8 +225,6 @@ class CloudexShell(cmd.Cmd):
     def _is_admin(self) -> bool:
         return self.api.role == "ADMIN"
 
-    # --- help ---
-
     def do_help(self, arg: str) -> None:
         topic = arg.strip().lower()
         role = self.api.role
@@ -266,8 +259,6 @@ class CloudexShell(cmd.Cmd):
         )))
         if group.tip and role in group.tip_roles:
             print(f"Tip: {group.tip}")
-
-    # --- one way of handling commands for every group (product, partner, customer, ...) ---
 
     def _get_actions(self, group: str) -> dict[str, Callable[[list[str]], None]]:
         """The actions each command group understands. New features add a group here."""
@@ -338,8 +329,6 @@ class CloudexShell(cmd.Cmd):
         else:
             self._run_action(group, arg)  # gives the usual "Unknown action" message
 
-    # --- session ---
-
     def do_login(self, arg: str) -> None:
         email = arg.strip() or input("Email: ").strip()
         password = getpass.getpass("Password: ")
@@ -358,8 +347,6 @@ class CloudexShell(cmd.Cmd):
     def do_EOF(self, arg: str) -> bool:
         print()
         return True
-
-    # --- picking a row from the last list ---
 
     @staticmethod
     def _ask_row_number(
@@ -415,8 +402,6 @@ class CloudexShell(cmd.Cmd):
         if not 1 <= row_number <= len(rows):
             raise ValueError(f"Choose a row between 1 and {len(rows)}.")
         return rows[row_number - 1]
-
-    # --- products ---
 
     def do_products(self, arg: str) -> None:
         self._handle_plural_command("product", arg)
@@ -485,7 +470,6 @@ class CloudexShell(cmd.Cmd):
         product = self._pick_product(args)
         print(f"Editing {product['name']} (press Enter to keep the current value)")
 
-        # Send only what actually changed.
         body: dict[str, Any] = {}
         name = input(f"  Name [{product['name']}]: ").strip()
         if name and name != product["name"]:
@@ -519,8 +503,6 @@ class CloudexShell(cmd.Cmd):
     def _print_product(verb: str, product: dict[str, Any]) -> None:
         modes = "/".join(mode.lower() for mode in product["payment_modes"])
         print(f"{verb}: {product['name']}  {format_rupees(product['price_paise'])}  {modes}")
-
-    # --- partners (admin) ---
 
     def do_partners(self, arg: str) -> None:
         self._handle_plural_command("partner", arg)
@@ -594,8 +576,6 @@ class CloudexShell(cmd.Cmd):
             "New invoices use the new rate."
         )
 
-    # --- customers (admin and partner) ---
-
     def do_customers(self, arg: str) -> None:
         self._handle_plural_command("customer", arg)
 
@@ -660,8 +640,6 @@ class CloudexShell(cmd.Cmd):
         if not answer.isdigit() or not 1 <= int(answer) <= len(self._last_partners):
             raise ValueError(f"Choose a partner between 1 and {len(self._last_partners)}, or press Enter.")
         return self._last_partners[int(answer) - 1]
-
-    # --- orders ---
 
     def do_orders(self, arg: str) -> None:
         self._handle_plural_command("order", arg)
@@ -811,8 +789,6 @@ class CloudexShell(cmd.Cmd):
         cancelled_order = self.api.post(f"/api/orders/{order['id']}/cancel")
         print(f"Cancelled {cancelled_order['number']}")
 
-    # --- paying (simulated gateway) ---
-
     def _pay_waiting_order(self, args: list[str]) -> None:
         order = self._pick_row(
             args,
@@ -857,8 +833,6 @@ class CloudexShell(cmd.Cmd):
             print(f"Note: the total changed from {format_rupees(details['total_paise'])} to "
                   f"{format_rupees(order['total_paise'])} because prices changed.")
 
-    # --- offline approval (admin) ---
-
     def _pick_waiting_for_approval(self, args: list[str], example: str) -> dict[str, Any] | None:
         order = self._pick_row(
             args,
@@ -899,8 +873,6 @@ class CloudexShell(cmd.Cmd):
         rejected_order = self.api.post(f"/api/orders/{order['id']}/reject", body)
         print(f"Rejected {rejected_order['number']}.")
 
-    # --- reports ---
-
     def do_reports(self, arg: str) -> None:
         # Reports have no list, so "reports" alone shows the report commands.
         if not arg.strip():
@@ -919,7 +891,6 @@ class CloudexShell(cmd.Cmd):
         month = _read_month(args)
         params: dict[str, Any] = {"month": month}
         if self._is_admin:
-            # Admins choose whose commission to see, by row number.
             partner = self._pick_row(
                 [], lambda: self._last_partners, self._show_partners_to_choose,
                 "partner rate 2", "partners",
@@ -931,8 +902,6 @@ class CloudexShell(cmd.Cmd):
         # No month: all time. A month, like 2026-11: just that month.
         params = {"month": _read_month(args)} if args else {}
         print(build_spend_page(self.api.get("/api/reports/spend", **params)))
-
-    # --- invoices ---
 
     def do_invoices(self, arg: str) -> None:
         self._handle_plural_command("invoice", arg)

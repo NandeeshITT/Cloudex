@@ -23,7 +23,7 @@ ALLOWED = {
     (OrderStatus.PENDING_APPROVAL, OrderStatus.REJECTED),
     (OrderStatus.PENDING_APPROVAL, OrderStatus.CANCELLED),
 }
-EVERY_PAIR = list(product(OrderStatus, OrderStatus))  # 6 x 6 = 36 combinations
+EVERY_PAIR = list(product(OrderStatus, OrderStatus))
 
 
 @pytest.mark.parametrize(("current_status", "new_status"), sorted(ALLOWED))
