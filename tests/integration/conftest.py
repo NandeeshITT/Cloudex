@@ -12,7 +12,7 @@ from app.adapters.security import CurrentUser, TokenService
 from app.db.models import User
 from app.domain.enums import Role
 from app.api.dependencies import get_token_service
-from app.api.payments import get_webhook_secret
+from app.api.payments import is_fake_gateway_enabled, get_webhook_secret
 from app.config import get_settings
 from app.db.session import get_session
 from app.main import create_app
@@ -67,11 +67,11 @@ def make_user(session: Session) -> Callable[[Role], User]:
 
 @pytest.fixture
 def headers_for(tokens: TokenService) -> Callable[[User], dict[str, str]]:
-    def headers(user: User) -> dict[str, str]:
-        token = tokens.create(CurrentUser(id=user.id, role=Role(user.role)))
+    def build_headers(user: User) -> dict[str, str]:
+        token = tokens.create_token(CurrentUser(id=user.id, role=Role(user.role)))
         return {"Authorization": f"Bearer {token}"}
 
-    return headers
+    return build_headers
 
 
 @pytest.fixture
@@ -94,12 +94,12 @@ def admin(admin_user: User, headers_for) -> dict[str, str]:
 def login(client: TestClient) -> Callable[[str], dict[str, str]]:
     """Log in through the API with the test password; returns auth headers."""
 
-    def headers(email: str) -> dict[str, str]:
+    def get_headers(email: str) -> dict[str, str]:
         response = client.post("/api/auth/login", json={"email": email, "password": "Password123"})
         assert response.status_code == 200, response.text
         return {"Authorization": f"Bearer {response.json()['token']}"}
 
-    return headers
+    return get_headers
 
 
 @pytest.fixture
@@ -162,6 +162,7 @@ def client(session: Session, tokens: TokenService) -> TestClient:
     app = create_app()
     app.dependency_overrides[get_session] = lambda: session
     app.dependency_overrides[get_token_service] = lambda: tokens
-    # Tests don't depend on the secret in your .env.
+    # Tests don't depend on the payment settings in your .env.
     app.dependency_overrides[get_webhook_secret] = lambda: WEBHOOK_SECRET
+    app.dependency_overrides[is_fake_gateway_enabled] = lambda: True
     return TestClient(app)

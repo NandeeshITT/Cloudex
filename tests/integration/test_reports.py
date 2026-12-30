@@ -39,7 +39,7 @@ def sale(session: Session, client, new_product):
         BillingService(
             session, SqlInvoiceRepository(session), SqlDocumentCounterRepository(session),
             SqlAuditRepository(session), FixedClock(moment), IST,
-        ).mark_paid(order, actor_id=None)
+        ).mark_order_paid(order, actor_id=None)
         session.commit()
         return str(order.id)
 

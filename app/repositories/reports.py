@@ -43,17 +43,17 @@ class ProductRow:
 
 
 class ReportRepository(Protocol):
-    def sales_by_partner(self, start: datetime, end: datetime) -> list[SalesRow]: ...
+    def get_sales_by_partner(self, start: datetime, end: datetime) -> list[SalesRow]: ...
 
-    def commission_entries(self, partner_id: uuid.UUID, start: datetime, end: datetime) -> list[CommissionRow]: ...
+    def get_commission_entries(self, partner_id: uuid.UUID, start: datetime, end: datetime) -> list[CommissionRow]: ...
 
-    def commission_all_time(self, partner_id: uuid.UUID) -> int: ...
+    def get_all_time_commission(self, partner_id: uuid.UUID) -> int: ...
 
-    def spend(
+    def get_customer_spend(
         self, customer_id: uuid.UUID, period: tuple[datetime, datetime] | None = None
     ) -> tuple[int, int]: ...
 
-    def products_bought(
+    def get_products_bought(
         self, customer_id: uuid.UUID, period: tuple[datetime, datetime] | None = None
     ) -> list[ProductRow]: ...
 
@@ -62,7 +62,7 @@ class SqlReportRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
 
-    def sales_by_partner(self, start: datetime, end: datetime) -> list[SalesRow]:
+    def get_sales_by_partner(self, start: datetime, end: datetime) -> list[SalesRow]:
         """Invoices issued in [start, end), one row per partner and one for direct sales."""
         partner_user = User
         query = (
@@ -84,7 +84,7 @@ class SqlReportRepository:
         return [SalesRow(pid, name, int(count), int(total), int(commission))
                 for pid, name, count, total, commission in self._session.execute(query)]
 
-    def commission_entries(self, partner_id: uuid.UUID, start: datetime, end: datetime) -> list[CommissionRow]:
+    def get_commission_entries(self, partner_id: uuid.UUID, start: datetime, end: datetime) -> list[CommissionRow]:
         query = (
             select(
                 Invoice.number,
@@ -103,14 +103,14 @@ class SqlReportRepository:
         )
         return [CommissionRow(*row) for row in self._session.execute(query)]
 
-    def commission_all_time(self, partner_id: uuid.UUID) -> int:
+    def get_all_time_commission(self, partner_id: uuid.UUID) -> int:
         """Partner earnings are simply the sum of their ledger entries."""
         query = select(func.coalesce(func.sum(CommissionEntry.amount_paise), 0)).where(
             CommissionEntry.partner_id == partner_id
         )
         return int(self._session.scalar(query))
 
-    def spend(
+    def get_customer_spend(
         self, customer_id: uuid.UUID, period: tuple[datetime, datetime] | None = None
     ) -> tuple[int, int]:
         """(number of invoices, total paid) for one customer: all time, or within [start, end)."""
@@ -119,10 +119,10 @@ class SqlReportRepository:
             .join(Order, Order.id == Invoice.order_id)
             .where(Order.customer_id == customer_id)
         )
-        count, total = self._session.execute(_in_period(query, period)).one()
+        count, total = self._session.execute(_limit_to_period(query, period)).one()
         return int(count), int(total)
 
-    def products_bought(
+    def get_products_bought(
         self, customer_id: uuid.UUID, period: tuple[datetime, datetime] | None = None
     ) -> list[ProductRow]:
         """Each product the customer has paid for, with the name from their latest invoice."""
@@ -136,12 +136,12 @@ class SqlReportRepository:
             .join(Order, Order.id == Invoice.order_id)
             .where(Order.customer_id == customer_id)
         )
-        query = _in_period(query, period).group_by(InvoiceItem.product_id).order_by(total.desc())
+        query = _limit_to_period(query, period).group_by(InvoiceItem.product_id).order_by(total.desc())
         return [ProductRow(pid, name, int(quantity), int(amount))
                 for pid, name, quantity, amount in self._session.execute(query)]
 
 
-def _in_period(query, period: tuple[datetime, datetime] | None):
+def _limit_to_period(query, period: tuple[datetime, datetime] | None):
     """Only invoices issued in [start, end); no period means all time."""
     if period is None:
         return query

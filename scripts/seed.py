@@ -74,7 +74,7 @@ def _ensure_product(
         )
 
 
-def seed(session: Session) -> None:
+def add_sample_data(session: Session) -> None:
     """Add whatever is missing, all in one transaction."""
     _get_or_create_user(session, "admin@example.com", "Asha Admin", Role.ADMIN)
 
@@ -112,5 +112,5 @@ def seed(session: Session) -> None:
 
 if __name__ == "__main__":
     with Session(get_engine()) as db_session:
-        seed(db_session)
+        add_sample_data(db_session)
     print("Sample data is ready.")

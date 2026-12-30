@@ -15,16 +15,16 @@ from app.services.invoices import InvoiceService
 router = APIRouter(prefix="/api/invoices", tags=["invoices"])
 
 
-def _service(session: SessionDep) -> InvoiceService:
+def _build_invoice_service(session: SessionDep) -> InvoiceService:
     return InvoiceService(
         SqlInvoiceRepository(session), SqlCustomerRepository(session), SqlPartnerRepository(session)
     )
 
 
-ServiceDep = Annotated[InvoiceService, Depends(_service)]
+ServiceDep = Annotated[InvoiceService, Depends(_build_invoice_service)]
 
 
-def _summary(row: InvoiceRow) -> InvoiceSummaryOut:
+def _build_invoice_summary(row: InvoiceRow) -> InvoiceSummaryOut:
     invoice = row.invoice
     return InvoiceSummaryOut(
         id=invoice.id,
@@ -38,10 +38,10 @@ def _summary(row: InvoiceRow) -> InvoiceSummaryOut:
     )
 
 
-def _detail(row: InvoiceRow) -> InvoiceOut:
+def _build_invoice_details(row: InvoiceRow) -> InvoiceOut:
     invoice = row.invoice
     return InvoiceOut(
-        **_summary(row).model_dump(),
+        **_build_invoice_summary(row).model_dump(),
         billing_email=invoice.billing_email,
         billing_address=invoice.billing_address,
         items=[
@@ -64,9 +64,9 @@ def list_invoices(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[InvoiceSummaryOut]:
-    return [_summary(row) for row in service.list(user, limit, offset)]
+    return [_build_invoice_summary(row) for row in service.list_invoices(user, limit, offset)]
 
 
 @router.get("/{invoice_id}")
 def get_invoice(invoice_id: uuid.UUID, user: CurrentUserDep, service: ServiceDep) -> InvoiceOut:
-    return _detail(service.get(user, invoice_id))
+    return _build_invoice_details(service.get_invoice(user, invoice_id))

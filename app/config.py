@@ -19,8 +19,9 @@ class Settings(BaseSettings):
 
     # Shared with the payment gateway: proves a callback really came from it.
     payment_webhook_secret: SecretStr = Field(min_length=32)
-    # The simulation endpoint that stands in for a real gateway. Off in production.
-    fake_gateway_enabled: bool = True
+    # Lets customers mark their own orders paid without paying, for demos only.
+    # Off unless switched on, so a deploy that forgets this setting stays safe.
+    fake_gateway_enabled: bool = False
 
 
 @lru_cache

@@ -7,24 +7,24 @@ from console.api import ApiClient
 from console.shell import CloudexShell
 
 
-def logged_in_shell(handler) -> CloudexShell:
+def build_logged_in_shell(handler) -> CloudexShell:
     api = ApiClient("http://test", transport=httpx.MockTransport(handler))
     api.role, api.email, api.token = "ADMIN", "admin@example.com", "token"
     return CloudexShell(api)
 
 
-def empty_list(request: httpx.Request) -> httpx.Response:
+def return_empty_list(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json=[])
 
 
 @pytest.mark.parametrize("interruption", [EOFError, KeyboardInterrupt], ids=["Ctrl+Z", "Ctrl+C"])
 def test_interrupting_a_question_cancels_only_that_command(interruption, monkeypatch, capsys) -> None:
-    shell = logged_in_shell(empty_list)
+    shell = build_logged_in_shell(return_empty_list)
 
-    def interrupted(prompt: str = "") -> str:
+    def interrupt(prompt: str = "") -> str:
         raise interruption
 
-    monkeypatch.setattr("builtins.input", interrupted)
+    monkeypatch.setattr("builtins.input", interrupt)
 
     stop = shell.onecmd("product add")
 
@@ -34,7 +34,7 @@ def test_interrupting_a_question_cancels_only_that_command(interruption, monkeyp
 
 
 def test_unexpected_reply_does_not_crash_the_console(capsys) -> None:
-    shell = logged_in_shell(lambda request: httpx.Response(200, json=[{"id": "x"}]))  # missing fields
+    shell = build_logged_in_shell(lambda request: httpx.Response(200, json=[{"id": "x"}]))  # missing fields
 
     stop = shell.onecmd("products")
 
@@ -44,7 +44,7 @@ def test_unexpected_reply_does_not_crash_the_console(capsys) -> None:
 
 def test_expired_session_logs_out_and_says_so(capsys) -> None:
     expired = httpx.Response(401, json={"error": {"code": "NOT_AUTHENTICATED", "message": "Please log in again"}})
-    shell = logged_in_shell(lambda request: expired)
+    shell = build_logged_in_shell(lambda request: expired)
     shell._last_products = [{"id": "p"}]
 
     shell.onecmd("products")
@@ -70,7 +70,7 @@ def test_not_logged_in_still_gets_the_normal_message(capsys) -> None:
 
 def test_server_error_is_shown_and_the_console_carries_on(capsys) -> None:
     failing = httpx.Response(500, json={"error": {"code": "INTERNAL_ERROR", "message": "Something went wrong"}})
-    shell = logged_in_shell(lambda request: failing)
+    shell = build_logged_in_shell(lambda request: failing)
 
     assert shell.onecmd("products") is False
     assert "Error [INTERNAL_ERROR]: Something went wrong" in capsys.readouterr().out

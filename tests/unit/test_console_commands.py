@@ -11,21 +11,21 @@ from console.shell import CloudexShell
 GROUPS = ["product", "partner", "customer"]
 
 
-def admin_shell() -> tuple[CloudexShell, list[tuple[str, str]]]:
+def build_admin_shell() -> tuple[CloudexShell, list[tuple[str, str]]]:
     calls: list[tuple[str, str]] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handle_request(request: httpx.Request) -> httpx.Response:
         calls.append((request.method, request.url.path))
         return httpx.Response(200, json=[])
 
-    api = ApiClient("http://test", transport=httpx.MockTransport(handler))
+    api = ApiClient("http://test", transport=httpx.MockTransport(handle_request))
     api.role, api.email = "ADMIN", "admin@example.com"
     return CloudexShell(api), calls
 
 
 @pytest.mark.parametrize("line", ["Product List", "PARTNER LIST", "Customer list", "PRODUCTS"])
 def test_command_words_ignore_capitals(line: str, capsys) -> None:
-    shell, calls = admin_shell()
+    shell, calls = build_admin_shell()
 
     shell.onecmd(line)
 
@@ -35,7 +35,7 @@ def test_command_words_ignore_capitals(line: str, capsys) -> None:
 
 @pytest.mark.parametrize("group", GROUPS)
 def test_plural_on_its_own_lists(group: str) -> None:
-    shell, calls = admin_shell()
+    shell, calls = build_admin_shell()
 
     shell.onecmd(f"{group}s")
 
@@ -44,7 +44,7 @@ def test_plural_on_its_own_lists(group: str) -> None:
 
 @pytest.mark.parametrize("group", GROUPS)
 def test_plural_with_an_action_suggests_the_official_form_and_runs_nothing(group: str, capsys) -> None:
-    shell, calls = admin_shell()
+    shell, calls = build_admin_shell()
 
     shell.onecmd(f"{group}s add")
 
@@ -53,7 +53,7 @@ def test_plural_with_an_action_suggests_the_official_form_and_runs_nothing(group
 
 
 def test_plural_with_an_option_suggests_list(capsys) -> None:
-    shell, calls = admin_shell()
+    shell, calls = build_admin_shell()
 
     shell.onecmd("products --all")
 
@@ -66,7 +66,7 @@ def test_plural_with_an_option_suggests_list(capsys) -> None:
     [("partner ad", "partner add"), ("product archve", "product archive"), ("customer lst", "customer list")],
 )
 def test_action_typo_gets_a_suggestion_and_runs_nothing(line: str, suggestion: str, capsys) -> None:
-    shell, calls = admin_shell()
+    shell, calls = build_admin_shell()
 
     shell.onecmd(line)
 
@@ -77,7 +77,7 @@ def test_action_typo_gets_a_suggestion_and_runs_nothing(line: str, suggestion: s
 
 @pytest.mark.parametrize("group", GROUPS)
 def test_unknown_action_shows_the_group_commands(group: str, capsys) -> None:
-    shell, calls = admin_shell()
+    shell, calls = build_admin_shell()
 
     shell.onecmd(f"{group} delete")
 
@@ -90,7 +90,7 @@ def test_unknown_action_shows_the_group_commands(group: str, capsys) -> None:
 
 @pytest.mark.parametrize("group", GROUPS)
 def test_group_on_its_own_shows_its_commands(group: str, capsys) -> None:
-    shell, _ = admin_shell()
+    shell, _ = build_admin_shell()
 
     shell.onecmd(group)
 
@@ -98,7 +98,7 @@ def test_group_on_its_own_shows_its_commands(group: str, capsys) -> None:
 
 
 def test_command_typo_gets_a_suggestion(capsys) -> None:
-    shell, _ = admin_shell()
+    shell, _ = build_admin_shell()
 
     shell.onecmd("partnr add")
 
@@ -108,13 +108,13 @@ def test_command_typo_gets_a_suggestion(capsys) -> None:
 def test_prompt_answers_keep_their_capitals(monkeypatch) -> None:
     sent: list[bytes] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handle_request(request: httpx.Request) -> httpx.Response:
         sent.append(request.content)
         return httpx.Response(
             201, json={"id": "x", "name": "VPN Pro", "price_paise": 100, "payment_modes": ["ONLINE"]}
         )
 
-    api = ApiClient("http://test", transport=httpx.MockTransport(handler))
+    api = ApiClient("http://test", transport=httpx.MockTransport(handle_request))
     api.role, api.email = "ADMIN", "admin@example.com"
     answers = iter(["VPN Pro", "1", "online"])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))

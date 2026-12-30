@@ -5,7 +5,7 @@ from app.domain.enums import PaymentMode
 from app.schemas.products import ProductCreate, ProductUpdate
 
 
-def valid(**changes: object) -> dict[str, object]:
+def build_valid_product(**changes: object) -> dict[str, object]:
     data: dict[str, object] = {
         "name": "Cloud Backup",
         "price_paise": 499_900,
@@ -15,7 +15,7 @@ def valid(**changes: object) -> dict[str, object]:
 
 
 def test_valid_product_is_accepted_and_name_trimmed() -> None:
-    product = ProductCreate.model_validate(valid(name="  Cloud Backup  "))
+    product = ProductCreate.model_validate(build_valid_product(name="  Cloud Backup  "))
 
     assert product.name == "Cloud Backup"
     assert product.payment_modes == [PaymentMode.ONLINE]
@@ -46,7 +46,7 @@ def test_valid_product_is_accepted_and_name_trimmed() -> None:
 )
 def test_invalid_product_is_rejected(changes: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
-        ProductCreate.model_validate(valid(**changes))
+        ProductCreate.model_validate(build_valid_product(**changes))
 
 
 def test_update_keeps_only_sent_fields() -> None:

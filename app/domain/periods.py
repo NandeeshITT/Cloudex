@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"  # e.g. 2026-12
 
 
-def month_bounds(month: str, business_timezone: ZoneInfo) -> tuple[datetime, datetime]:
+def get_month_bounds(month: str, business_timezone: ZoneInfo) -> tuple[datetime, datetime]:
     """"2026-12" -> (start, end) in UTC, for the month as people in the business see it.
 
     Start is included and end is not: start <= moment < end. With Indian time,

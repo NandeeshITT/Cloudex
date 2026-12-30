@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 from app.adapters.security import CurrentUser
 from app.domain.enums import Role
 from app.domain.errors import NotFoundError, PermissionDeniedError, RuleViolationError
-from app.domain.periods import month_bounds
+from app.domain.periods import get_month_bounds
 from app.repositories.partners import CustomerRepository, PartnerRepository
 from app.repositories.reports import ReportRepository
 from app.schemas.reports import (
@@ -33,10 +33,10 @@ class ReportService:
         self._partners = partners
         self._timezone = business_timezone
 
-    def revenue(self, month: str) -> RevenueReport:
+    def build_revenue_report(self, month: str) -> RevenueReport:
         """Admin: the month's invoices, split into direct sales and each partner."""
-        start, end = month_bounds(month, self._timezone)
-        rows = self._reports.sales_by_partner(start, end)
+        start, end = get_month_bounds(month, self._timezone)
+        rows = self._reports.get_sales_by_partner(start, end)
         direct = next((r for r in rows if r.partner_id is None), None)
         partners = [
             PartnerSales(
@@ -65,31 +65,31 @@ class ReportService:
             partners=partners,
         )
 
-    def commission(self, actor: CurrentUser, month: str, partner_id: uuid.UUID | None) -> CommissionReport:
+    def build_commission_report(self, actor: CurrentUser, month: str, partner_id: uuid.UUID | None) -> CommissionReport:
         """Partners see their own. Admins choose a partner."""
         if actor.role is Role.PARTNER:
             if partner_id is not None:
                 raise RuleViolationError(
                     "PARTNER_ID_NOT_ALLOWED", "Partners see only their own commission"
                 )
-            partner = self._partners.get_by_user(actor.id)
+            partner = self._partners.get_partner_by_user(actor.id)
             if partner is None:
                 raise PermissionDeniedError("FORBIDDEN", "No partner record for this account")
             partner_id = partner.id
         elif partner_id is None:
             raise RuleViolationError("PARTNER_ID_REQUIRED", "Choose a partner with partner_id")
 
-        row = self._partners.row(partner_id)
+        row = self._partners.get_partner_row(partner_id)
         if row is None:
             raise NotFoundError("PARTNER_NOT_FOUND", "Partner does not exist")
-        start, end = month_bounds(month, self._timezone)
-        entries = self._reports.commission_entries(partner_id, start, end)
+        start, end = get_month_bounds(month, self._timezone)
+        entries = self._reports.get_commission_entries(partner_id, start, end)
         return CommissionReport(
             month=month,
             partner_id=partner_id,
             partner_name=row.user.full_name,
             month_total_paise=sum(e.amount_paise for e in entries),
-            all_time_total_paise=self._reports.commission_all_time(partner_id),
+            all_time_total_paise=self._reports.get_all_time_commission(partner_id),
             entries=[
                 CommissionLine(
                     invoice_number=e.invoice_number,
@@ -102,13 +102,13 @@ class ReportService:
             ],
         )
 
-    def spend(self, actor: CurrentUser, month: str | None = None) -> SpendReport:
+    def build_spend_report(self, actor: CurrentUser, month: str | None = None) -> SpendReport:
         """A customer's own spending: all time, or one month (Indian time)."""
-        customer = self._customers.get_by_user(actor.id)
+        customer = self._customers.get_customer_by_user(actor.id)
         if customer is None:
             raise PermissionDeniedError("FORBIDDEN", "No customer record for this account")
-        period = month_bounds(month, self._timezone) if month else None
-        count, total = self._reports.spend(customer.id, period)
+        period = get_month_bounds(month, self._timezone) if month else None
+        count, total = self._reports.get_customer_spend(customer.id, period)
         return SpendReport(
             month=month,
             invoice_count=count,
@@ -120,6 +120,6 @@ class ReportService:
                     quantity=p.quantity,
                     total_paise=p.total_paise,
                 )
-                for p in self._reports.products_bought(customer.id, period)
+                for p in self._reports.get_products_bought(customer.id, period)
             ],
         )

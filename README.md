@@ -101,10 +101,11 @@ cloudex north@example.com (partner)> help
 Type 'help products' for details.
 
 cloudex north@example.com (partner)> help customers
-┌─ Customers ────────────────────────────┐
-│ customer list    Customers you can see │
-│ customer add     Add a customer        │
-└────────────────────────────────────────┘
+┌─ Customers ─────────────────────────────────────┐
+│ customer list             Customers you can see │
+│ customer list --page 2    More customers        │
+│ customer add              Add a customer        │
+└─────────────────────────────────────────────────┘
 ```
 
 ### Customer
@@ -133,7 +134,7 @@ cloudex ravi@example.com (customer)> help orders
 Tip: Add a row number to skip the list, e.g. order show 2
 ```
 
-Commands that work on one item (`order show`, `product edit`, `partner rate` and so on) show the list and ask for a row number. Adding the row number skips the question: `order show 2`. Command words ignore capitals, and a near miss gets a suggestion: `partners add` answers `Did you mean: partner add`.
+Commands that work on one item (`order show`, `product edit`, `partner rate` and so on) show the list and ask for a row number. Adding the row number skips the question: `order show 2`. Lists show 50 rows at a time: add `--page 2` for the next ones, or type `n` and `p` to turn the page while choosing a row. Command words ignore capitals, and a near miss gets a suggestion: `partners add` answers `Did you mean: partner add`.
 
 ## Tech stack
 
@@ -225,7 +226,7 @@ With the server running, start the console client in a second terminal:
 python -m console
 ```
 
-Online payments go through a **simulated gateway**: `order pay` lets you choose whether the payment succeeds or fails. It signs its callback exactly as a real gateway would, and the callback goes through the same checks. Set `FAKE_GATEWAY_ENABLED=false` to switch it off.
+Online payments go through a **simulated gateway**: `order pay` lets you choose whether the payment succeeds or fails. It signs its callback exactly as a real gateway would, and the callback goes through the same checks. It is off by default; `.env.example` switches it on for local use with `FAKE_GATEWAY_ENABLED=true`. Never switch it on in production: customers could mark their own orders paid.
 
 ## Test
 

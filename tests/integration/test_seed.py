@@ -2,7 +2,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import Customer, Partner, Product, User
-from scripts.seed import seed
+from scripts.seed import add_sample_data
 
 
 def count_rows(session: Session) -> list[int | None]:
@@ -13,7 +13,7 @@ def count_rows(session: Session) -> list[int | None]:
 
 
 def test_seed_replaces_the_migration_placeholder_address(session: Session) -> None:
-    seed(session)
+    add_sample_data(session)
     north = session.scalar(
         select(Partner).join(User, User.id == Partner.user_id).where(User.email == "north@example.com")
     )
@@ -21,15 +21,15 @@ def test_seed_replaces_the_migration_placeholder_address(session: Session) -> No
     north.address = "Not provided"  # what the migration gave existing partners
     session.commit()
 
-    seed(session)
+    add_sample_data(session)
 
     assert north.address == "5 Residency Road, Bengaluru"
 
 
 def test_seed_twice_adds_nothing_the_second_time(session: Session) -> None:
-    seed(session)
+    add_sample_data(session)
     after_first = count_rows(session)
 
-    seed(session)
+    add_sample_data(session)
 
     assert count_rows(session) == after_first == [6, 2, 3, 3]

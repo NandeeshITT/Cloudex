@@ -20,7 +20,7 @@ PricePaise = Annotated[int, Field(ge=100, le=1_000_000_000)]
 PaymentModes = Annotated[list[PaymentMode], Field(min_length=1, max_length=2)]
 
 
-def _no_repeats(modes: list[PaymentMode] | None) -> None:
+def _check_no_repeated_modes(modes: list[PaymentMode] | None) -> None:
     if modes is not None and len(set(modes)) != len(modes):
         raise ValueError("payment_modes must not repeat a mode")
 
@@ -32,7 +32,7 @@ class ProductCreate(BaseModel):
 
     @model_validator(mode="after")
     def check_modes(self) -> Self:
-        _no_repeats(self.payment_modes)
+        _check_no_repeated_modes(self.payment_modes)
         return self
 
 
@@ -50,7 +50,7 @@ class ProductUpdate(BaseModel):
         for field in self.model_fields_set:
             if getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null")
-        _no_repeats(self.payment_modes)
+        _check_no_repeated_modes(self.payment_modes)
         return self
 
 

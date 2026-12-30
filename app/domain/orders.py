@@ -33,14 +33,14 @@ def ensure_status_change(current: OrderStatus, new: OrderStatus) -> None:
         )
 
 
-def starting_status(mode: PaymentMode) -> OrderStatus:
+def get_starting_status(mode: PaymentMode) -> OrderStatus:
     """Online orders wait for the gateway; offline orders wait for the admin."""
     if mode is PaymentMode.ONLINE:
         return OrderStatus.PENDING_PAYMENT
     return OrderStatus.PENDING_APPROVAL
 
 
-def combine_lines(lines: Iterable[tuple[uuid.UUID, int]]) -> dict[uuid.UUID, int]:
+def combine_order_lines(lines: Iterable[tuple[uuid.UUID, int]]) -> dict[uuid.UUID, int]:
     """[(A, 1), (B, 2), (A, 2)] -> {A: 3, B: 2}, keeping the order products first appeared."""
     combined: dict[uuid.UUID, int] = {}
     for product_id, quantity in lines:
@@ -48,7 +48,7 @@ def combine_lines(lines: Iterable[tuple[uuid.UUID, int]]) -> dict[uuid.UUID, int
     return combined
 
 
-def common_payment_modes(modes_per_product: Iterable[set[PaymentMode]]) -> set[PaymentMode]:
+def find_common_payment_modes(modes_per_product: Iterable[set[PaymentMode]]) -> set[PaymentMode]:
     """Modes allowed by every product: the intersection. Empty means "split the order"."""
     result = set(PaymentMode)
     for modes in modes_per_product:

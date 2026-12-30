@@ -22,7 +22,7 @@ def client() -> TestClient:
     app.dependency_overrides[get_session] = lambda: None
 
     @app.get("/admin-only", dependencies=[Depends(require_role(Role.ADMIN))])
-    def admin_only() -> dict[str, bool]:
+    def reach_admin_page() -> dict[str, bool]:
         return {"ok": True}
 
     @app.get("/crash")
@@ -32,20 +32,20 @@ def client() -> TestClient:
     return TestClient(app, raise_server_exceptions=False)
 
 
-def auth_header(role: Role) -> dict[str, str]:
-    token = TOKENS.create(CurrentUser(id=uuid.uuid4(), role=role))
+def build_auth_header(role: Role) -> dict[str, str]:
+    token = TOKENS.create_token(CurrentUser(id=uuid.uuid4(), role=role))
     return {"Authorization": f"Bearer {token}"}
 
 
 def test_allowed_role_gets_through(client: TestClient) -> None:
-    response = client.get("/admin-only", headers=auth_header(Role.ADMIN))
+    response = client.get("/admin-only", headers=build_auth_header(Role.ADMIN))
 
     assert response.status_code == 200
 
 
 @pytest.mark.parametrize("role", [Role.PARTNER, Role.CUSTOMER])
 def test_other_roles_are_forbidden(client: TestClient, role: Role) -> None:
-    response = client.get("/admin-only", headers=auth_header(role))
+    response = client.get("/admin-only", headers=build_auth_header(role))
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "FORBIDDEN"
@@ -103,16 +103,16 @@ def test_unexpected_error_is_logged_for_investigation(client: TestClient, caplog
 def test_database_down_is_a_temporary_503(caplog) -> None:
     from sqlalchemy.exc import OperationalError
 
-    def unreachable():
+    def raise_connection_error():
         raise OperationalError("SELECT 1", {}, Exception("connection refused"))
         yield  # makes this a generator, like the real session dependency
 
     app = create_app()
     app.dependency_overrides[get_token_service] = lambda: TOKENS
-    app.dependency_overrides[get_session] = unreachable
+    app.dependency_overrides[get_session] = raise_connection_error
     with caplog.at_level("ERROR", logger="cloudex"):
         response = TestClient(app, raise_server_exceptions=False).get(
-            "/api/products", headers=auth_header(Role.ADMIN)
+            "/api/products", headers=build_auth_header(Role.ADMIN)
         )
 
     assert response.status_code == 503

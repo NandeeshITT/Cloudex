@@ -4,7 +4,7 @@ from pydantic import ValidationError
 from app.schemas.accounts import CustomerCreate, PartnerCreate
 
 
-def partner(**changes: object) -> dict[str, object]:
+def build_partner(**changes: object) -> dict[str, object]:
     data: dict[str, object] = {
         "email": "north@example.com",
         "full_name": "North Resellers",
@@ -16,7 +16,7 @@ def partner(**changes: object) -> dict[str, object]:
 
 
 def test_email_is_trimmed_and_lowercased() -> None:
-    assert PartnerCreate.model_validate(partner(email="  North@Example.COM ")).email == (
+    assert PartnerCreate.model_validate(build_partner(email="  North@Example.COM ")).email == (
         "north@example.com"
     )
 
@@ -48,12 +48,12 @@ def test_email_is_trimmed_and_lowercased() -> None:
 )
 def test_invalid_partner_is_rejected(changes: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
-        PartnerCreate.model_validate(partner(**changes))
+        PartnerCreate.model_validate(build_partner(**changes))
 
 
 def test_commission_limits_are_allowed() -> None:
-    assert PartnerCreate.model_validate(partner(commission_bps=0)).commission_bps == 0
-    assert PartnerCreate.model_validate(partner(commission_bps=10_000)).commission_bps == 10_000
+    assert PartnerCreate.model_validate(build_partner(commission_bps=0)).commission_bps == 0
+    assert PartnerCreate.model_validate(build_partner(commission_bps=10_000)).commission_bps == 10_000
 
 
 def test_customer_needs_an_address_and_partner_is_optional() -> None:

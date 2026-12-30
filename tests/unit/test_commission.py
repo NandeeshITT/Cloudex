@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 
 from app.adapters.clock import FixedClock
-from app.domain.commission import commission_paise
+from app.domain.commission import calculate_commission
 
 
 @pytest.mark.parametrize(
@@ -17,13 +17,13 @@ from app.domain.commission import commission_paise
     ],
 )
 def test_commission_is_rounded_down_to_whole_paise(subtotal: int, bps: int, expected: int) -> None:
-    assert commission_paise(subtotal, bps) == expected
+    assert calculate_commission(subtotal, bps) == expected
 
 
 @pytest.mark.parametrize(("subtotal", "bps"), [(-1, 1000), (100, -1), (100, 10_001)])
 def test_impossible_inputs_are_refused(subtotal: int, bps: int) -> None:
     with pytest.raises(ValueError):
-        commission_paise(subtotal, bps)
+        calculate_commission(subtotal, bps)
 
 
 def test_fixed_clock_always_returns_its_moment() -> None:

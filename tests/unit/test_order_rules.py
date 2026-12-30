@@ -9,10 +9,10 @@ from app.domain.enums import OrderStatus, PaymentMode
 from app.domain.errors import ConflictError
 from app.domain.orders import (
     can_change_status,
-    combine_lines,
-    common_payment_modes,
+    combine_order_lines,
+    find_common_payment_modes,
     ensure_status_change,
-    starting_status,
+    get_starting_status,
 )
 
 S = OrderStatus
@@ -49,14 +49,14 @@ def test_finished_orders_can_never_change() -> None:
 
 
 def test_starting_status_depends_on_payment_mode() -> None:
-    assert starting_status(PaymentMode.ONLINE) is S.PENDING_PAYMENT
-    assert starting_status(PaymentMode.OFFLINE) is S.PENDING_APPROVAL
+    assert get_starting_status(PaymentMode.ONLINE) is S.PENDING_PAYMENT
+    assert get_starting_status(PaymentMode.OFFLINE) is S.PENDING_APPROVAL
 
 
 def test_repeated_products_are_combined_in_first_seen_order() -> None:
     a, b = uuid.uuid4(), uuid.uuid4()
 
-    assert list(combine_lines([(a, 1), (b, 2), (a, 2)]).items()) == [(a, 3), (b, 2)]
+    assert list(combine_order_lines([(a, 1), (b, 2), (a, 2)]).items()) == [(a, 3), (b, 2)]
 
 
 ON, OFF = PaymentMode.ONLINE, PaymentMode.OFFLINE
@@ -73,4 +73,4 @@ ON, OFF = PaymentMode.ONLINE, PaymentMode.OFFLINE
     ids=["one product online only", "both allow both", "no mode in common", "single product"],
 )
 def test_common_payment_modes_is_the_intersection(per_product, expected) -> None:
-    assert common_payment_modes(per_product) == expected
+    assert find_common_payment_modes(per_product) == expected

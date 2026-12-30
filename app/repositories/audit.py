@@ -14,7 +14,7 @@ from app.domain.enums import AuditAction
 
 
 class AuditRepository(Protocol):
-    def record(
+    def record_action(
         self,
         actor_id: uuid.UUID | None,
         action: AuditAction,
@@ -28,7 +28,7 @@ class SqlAuditRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
 
-    def record(
+    def record_action(
         self,
         actor_id: uuid.UUID | None,
         action: AuditAction,

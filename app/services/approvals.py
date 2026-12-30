@@ -19,7 +19,7 @@ _ALREADY_DECIDED = {
     OrderStatus.REJECTED: "This order was already rejected.",
     OrderStatus.CANCELLED: "The customer cancelled this order.",
 }
-_ADMIN_SEES_ALL = OrderScope()
+_UNRESTRICTED_SCOPE = OrderScope()
 
 
 class ApprovalService:
@@ -35,28 +35,28 @@ class ApprovalService:
         self._billing = billing
         self._audit = audit
 
-    def approve(self, admin: CurrentUser, order_id: uuid.UUID) -> tuple[OrderRow, str]:
+    def approve_order(self, admin: CurrentUser, order_id: uuid.UUID) -> tuple[OrderRow, str]:
         """The offline payment arrived: PAID, with invoice and commission, in one transaction."""
-        order = self._locked_offline_order(order_id, OrderStatus.PAID)
-        invoice = self._billing.mark_paid(order, actor_id=admin.id)
+        order = self._lock_offline_order(order_id, OrderStatus.PAID)
+        invoice = self._billing.mark_order_paid(order, actor_id=admin.id)
         self._session.commit()
-        return self._row(order_id), invoice.number
+        return self._get_order_row(order_id), invoice.number
 
-    def reject(self, admin: CurrentUser, order_id: uuid.UUID, reason: str | None) -> OrderRow:
+    def reject_order(self, admin: CurrentUser, order_id: uuid.UUID, reason: str | None) -> OrderRow:
         """The payment never arrived: REJECTED. No invoice, no commission."""
-        order = self._locked_offline_order(order_id, OrderStatus.REJECTED)
+        order = self._lock_offline_order(order_id, OrderStatus.REJECTED)
         previous = order.status
         order.status = OrderStatus.REJECTED
-        self._audit.record(
+        self._audit.record_action(
             admin.id, AuditAction.ORDER_REJECTED, "order", order.id, {"from": previous, "reason": reason}
         )
         self._session.commit()
-        return self._row(order_id)
+        return self._get_order_row(order_id)
 
-    def _locked_offline_order(self, order_id: uuid.UUID, new: OrderStatus) -> Order:
+    def _lock_offline_order(self, order_id: uuid.UUID, new: OrderStatus) -> Order:
         # Locked until commit: a customer cancelling at the same moment waits, and
         # whichever comes second sees the other's result.
-        order = self._orders.get_for_update(order_id, _ADMIN_SEES_ALL)
+        order = self._orders.get_order_for_update(order_id, _UNRESTRICTED_SCOPE)
         if order is None:
             raise NotFoundError("ORDER_NOT_FOUND", "Order does not exist")
         if order.payment_mode != PaymentMode.OFFLINE:
@@ -73,7 +73,7 @@ class ApprovalService:
             )
         return order
 
-    def _row(self, order_id: uuid.UUID) -> OrderRow:
-        row = self._orders.get(order_id, _ADMIN_SEES_ALL)
+    def _get_order_row(self, order_id: uuid.UUID) -> OrderRow:
+        row = self._orders.get_order(order_id, _UNRESTRICTED_SCOPE)
         assert row is not None  # just saved in this request
         return row

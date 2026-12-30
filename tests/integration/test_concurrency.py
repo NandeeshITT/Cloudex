@@ -21,7 +21,7 @@ from sqlalchemy import Engine, create_engine, delete, select
 from sqlalchemy.orm import Session
 
 from app.adapters.clock import FixedClock
-from app.adapters.signing import sign
+from app.adapters.signing import create_signature
 from app.db.models import (
     AuditLog,
     CommissionEntry,
@@ -47,7 +47,7 @@ SECRET = "concurrency-test-webhook-secret-long"
 IST = ZoneInfo("Asia/Kolkata")
 
 
-def billing_for(session: Session) -> BillingService:
+def build_billing_service(session: Session) -> BillingService:
     return BillingService(
         session,
         SqlInvoiceRepository(session),
@@ -145,7 +145,7 @@ def test_simultaneous_invoices_get_unique_gap_free_numbers(
     def pay(index: int) -> None:
         with Session(concurrent_engine) as session:
             order = session.get_one(Order, committed_orders[index], with_for_update=True)
-            invoice = billing_for(session).mark_paid(order, actor_id=None)
+            invoice = build_billing_service(session).mark_order_paid(order, actor_id=None)
             session.commit()
             with lock:
                 numbers.append(invoice.number)
@@ -215,7 +215,7 @@ def test_same_callback_many_times_at_once_gives_one_invoice_and_one_commission(
     body = json.dumps(
         {"event_id": f"evt_{uuid.uuid4().hex}", "payment_reference": order.payment_reference, "status": "SUCCEEDED"}
     ).encode()
-    signature = sign(body, SECRET)
+    signature = create_signature(body, SECRET)
     results: list[str] = []
     lock = threading.Lock()
 
@@ -225,7 +225,7 @@ def test_same_callback_many_times_at_once_gives_one_invoice_and_one_commission(
                 session,
                 SqlOrderRepository(session),
                 SqlPaymentEventRepository(session),
-                billing_for(session),
+                build_billing_service(session),
                 SqlAuditRepository(session),
                 SECRET,
             )

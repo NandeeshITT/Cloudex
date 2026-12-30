@@ -22,22 +22,22 @@ class ApiClient:
         self.email: str | None = None
 
     def login(self, email: str, password: str) -> None:
-        data = self._call("POST", "/api/auth/login", json={"email": email, "password": password})
+        data = self._send_request("POST", "/api/auth/login", json={"email": email, "password": password})
         self.token, self.role, self.email = data["token"], data["role"], email
 
     def logout(self) -> None:
         self.token = self.role = self.email = None
 
     def get(self, path: str, **params: Any) -> Any:
-        return self._call("GET", path, params=params)
+        return self._send_request("GET", path, params=params)
 
     def post(self, path: str, body: dict[str, Any] | None = None) -> Any:
-        return self._call("POST", path, json=body)
+        return self._send_request("POST", path, json=body)
 
     def patch(self, path: str, body: dict[str, Any]) -> Any:
-        return self._call("PATCH", path, json=body)
+        return self._send_request("PATCH", path, json=body)
 
-    def _call(self, method: str, path: str, **kwargs: Any) -> Any:
+    def _send_request(self, method: str, path: str, **kwargs: Any) -> Any:
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
         try:
             response = self._http.request(method, path, headers=headers, **kwargs)

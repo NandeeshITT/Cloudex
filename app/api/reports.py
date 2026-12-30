@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/reports", tags=["reports"])
 Month = Annotated[str, Query(pattern=MONTH_PATTERN, description="Like 2026-12, in Indian time")]
 
 
-def _service(
+def _build_report_service(
     session: SessionDep, settings: Annotated[Settings, Depends(get_settings)]
 ) -> ReportService:
     return ReportService(
@@ -32,30 +32,30 @@ def _service(
     )
 
 
-ServiceDep = Annotated[ReportService, Depends(_service)]
+ServiceDep = Annotated[ReportService, Depends(_build_report_service)]
 
 
 @router.get("/revenue")
-def revenue(month: Month, _: AdminDep, service: ServiceDep) -> RevenueReport:
-    return service.revenue(month)
+def get_revenue_report(month: Month, _: AdminDep, service: ServiceDep) -> RevenueReport:
+    return service.build_revenue_report(month)
 
 
 @router.get("/commission")
-def commission(
+def get_commission_report(
     month: Month,
     user: Annotated[CurrentUser, Depends(require_role(Role.ADMIN, Role.PARTNER))],
     service: ServiceDep,
     partner_id: uuid.UUID | None = None,
 ) -> CommissionReport:
-    return service.commission(user, month, partner_id)
+    return service.build_commission_report(user, month, partner_id)
 
 
 @router.get("/spend")
-def spend(
+def get_spend_report(
     user: Annotated[CurrentUser, Depends(require_role(Role.CUSTOMER))],
     service: ServiceDep,
     month: Annotated[
         str | None, Query(pattern=MONTH_PATTERN, description="Like 2026-12. Leave out for all time.")
     ] = None,
 ) -> SpendReport:
-    return service.spend(user, month)
+    return service.build_spend_report(user, month)

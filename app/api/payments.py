@@ -26,14 +26,14 @@ def get_webhook_secret(settings: SettingsDep) -> str:
     return settings.payment_webhook_secret.get_secret_value()
 
 
-def get_fake_gateway_enabled(settings: SettingsDep) -> bool:
+def is_fake_gateway_enabled(settings: SettingsDep) -> bool:
     return settings.fake_gateway_enabled
 
 
 SecretDep = Annotated[str, Depends(get_webhook_secret)]
 
 
-def _payment_service(session: SessionDep, secret: SecretDep, billing: BillingDep) -> PaymentService:
+def _build_payment_service(session: SessionDep, secret: SecretDep, billing: BillingDep) -> PaymentService:
     return PaymentService(
         session,
         SqlOrderRepository(session),
@@ -44,11 +44,11 @@ def _payment_service(session: SessionDep, secret: SecretDep, billing: BillingDep
     )
 
 
-PaymentServiceDep = Annotated[PaymentService, Depends(_payment_service)]
+PaymentServiceDep = Annotated[PaymentService, Depends(_build_payment_service)]
 
 
 @router.post("/api/payments/callback")
-async def payment_callback(
+async def receive_payment_callback(
     request: Request,
     service: PaymentServiceDep,
     x_signature: Annotated[str | None, Header()] = None,
@@ -61,13 +61,13 @@ async def payment_callback(
 
 
 @router.post("/api/fake-gateway/pay")
-def fake_gateway_pay(
+def simulate_payment_gateway(
     body: FakePayRequest,
     customer: Annotated[CurrentUser, Depends(require_role(Role.CUSTOMER))],
     session: SessionDep,
     payments: PaymentServiceDep,
     secret: SecretDep,
-    enabled: Annotated[bool, Depends(get_fake_gateway_enabled)],
+    enabled: Annotated[bool, Depends(is_fake_gateway_enabled)],
 ) -> CallbackResult:
     """Simulation only: finish paying one of your online orders, succeeding or failing."""
     if not enabled:
@@ -79,4 +79,4 @@ def fake_gateway_pay(
         payments,
         secret,
     )
-    return service.pay(customer, body.order_id, body.outcome)
+    return service.simulate_payment(customer, body.order_id, body.outcome)

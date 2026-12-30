@@ -28,7 +28,7 @@ class AuthService:
         self._tokens = tokens
 
     def login(self, email: str, password: str) -> LoginResult:
-        user = self._users.get_by_email(email.strip().lower())
+        user = self._users.get_user_by_email(email.strip().lower())
         password_hash = user.password_hash if user else _DUMMY_HASH
         password_ok = verify_password(password, password_hash)
 
@@ -38,5 +38,5 @@ class AuthService:
             )
 
         role = Role(user.role)
-        token = self._tokens.create(CurrentUser(id=user.id, role=role))
+        token = self._tokens.create_token(CurrentUser(id=user.id, role=role))
         return LoginResult(token=token, role=role)

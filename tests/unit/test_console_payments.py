@@ -7,7 +7,7 @@ import pytest
 
 from console.api import ApiClient
 from console.formatting import ASCII
-from console.invoice_page import invoice_page
+from console.invoice_page import build_invoice_page
 from console.shell import CloudexShell
 
 WAITING = {
@@ -55,7 +55,7 @@ class FakeServer:
         return httpx.Response(200, json=[])
 
 
-def shell_as(role: str, server: FakeServer) -> CloudexShell:
+def build_shell_as(role: str, server: FakeServer) -> CloudexShell:
     api = ApiClient("http://test", transport=httpx.MockTransport(server))
     api.role, api.email = role, f"{role.lower()}@example.com"
     return CloudexShell(api)
@@ -68,7 +68,7 @@ def type_in(monkeypatch, answers: list[str]) -> list[str]:
     return asked
 
 
-def calls(server: FakeServer, method: str, path: str) -> list[dict]:
+def get_calls(server: FakeServer, method: str, path: str) -> list[dict]:
     return [body for m, p, body in server.sent if (m, p) == (method, path)]
 
 
@@ -79,10 +79,10 @@ def test_pay_lists_only_orders_waiting_for_payment(monkeypatch, capsys) -> None:
     server = FakeServer()
     type_in(monkeypatch, ["1", "y", "success"])
 
-    shell_as("CUSTOMER", server).onecmd("order pay")
+    build_shell_as("CUSTOMER", server).onecmd("order pay")
 
-    assert calls(server, "GET", "/api/orders")[0]["status"] == "PENDING_PAYMENT"
-    assert calls(server, "POST", "/api/fake-gateway/pay") == [{"order_id": "o1", "outcome": "SUCCEEDED"}]
+    assert get_calls(server, "GET", "/api/orders")[0]["status"] == "PENDING_PAYMENT"
+    assert get_calls(server, "POST", "/api/fake-gateway/pay") == [{"order_id": "o1", "outcome": "SUCCEEDED"}]
     assert "Paid ORD/000007. Invoice INV/2627/000001 created." in capsys.readouterr().out
 
 
@@ -90,26 +90,26 @@ def test_unrecognised_result_is_asked_again(monkeypatch, capsys) -> None:
     server = FakeServer()
     type_in(monkeypatch, ["1", "y", "maybe", "s"])
 
-    shell_as("CUSTOMER", server).onecmd("order pay")
+    build_shell_as("CUSTOMER", server).onecmd("order pay")
 
     assert "Type success or fail." in capsys.readouterr().out
-    assert calls(server, "POST", "/api/fake-gateway/pay")[0]["outcome"] == "SUCCEEDED"
+    assert get_calls(server, "POST", "/api/fake-gateway/pay")[0]["outcome"] == "SUCCEEDED"
 
 
 def test_failed_payment_can_be_placed_again_to_pay_later(monkeypatch, capsys) -> None:
     server = FakeServer(outcome="FAILED")
     asked = type_in(monkeypatch, ["1", "y", "fail", "y"])
 
-    shell_as("CUSTOMER", server).onecmd("order pay")
+    build_shell_as("CUSTOMER", server).onecmd("order pay")
 
     out = capsys.readouterr().out
     assert "Payment failed for ORD/000007." in out
     assert asked[-1] == "Place this order again and pay later? (y/n): "
-    [new_order] = calls(server, "POST", "/api/orders")
+    [new_order] = get_calls(server, "POST", "/api/orders")
     assert new_order["items"] == [{"product_id": "p1", "quantity": 1}]
     assert new_order["payment_mode"] == "ONLINE"
     assert "Placed ORD/000008 again. It is waiting for payment. Pay it later with: order pay" in out
-    assert len(calls(server, "POST", "/api/fake-gateway/pay")) == 1  # no automatic second attempt
+    assert len(get_calls(server, "POST", "/api/fake-gateway/pay")) == 1  # no automatic second attempt
     assert "total changed" not in out
 
 
@@ -117,7 +117,7 @@ def test_reorder_warns_when_prices_changed(monkeypatch, capsys) -> None:
     server = FakeServer(outcome="FAILED", new_total=549_900)
     type_in(monkeypatch, ["1", "y", "fail", "y"])
 
-    shell_as("CUSTOMER", server).onecmd("order pay")
+    build_shell_as("CUSTOMER", server).onecmd("order pay")
 
     assert "the total changed from Rs 4,999.00 to Rs 5,499.00" in capsys.readouterr().out
 
@@ -126,9 +126,9 @@ def test_declining_to_reorder_orders_nothing(monkeypatch, capsys) -> None:
     server = FakeServer(outcome="FAILED")
     type_in(monkeypatch, ["1", "y", "fail", "n"])
 
-    shell_as("CUSTOMER", server).onecmd("order pay")
+    build_shell_as("CUSTOMER", server).onecmd("order pay")
 
-    assert calls(server, "POST", "/api/orders") == []
+    assert get_calls(server, "POST", "/api/orders") == []
     assert "Nothing else was ordered." in capsys.readouterr().out
 
 
@@ -136,21 +136,21 @@ def test_not_confirming_pays_nothing(monkeypatch, capsys) -> None:
     server = FakeServer()
     type_in(monkeypatch, ["1", "n"])
 
-    shell_as("CUSTOMER", server).onecmd("order pay")
+    build_shell_as("CUSTOMER", server).onecmd("order pay")
 
-    assert calls(server, "POST", "/api/fake-gateway/pay") == []
+    assert get_calls(server, "POST", "/api/fake-gateway/pay") == []
     assert "Nothing was changed." in capsys.readouterr().out
 
 
 def test_row_that_is_not_waiting_for_payment_is_caught_locally(capsys) -> None:
     server = FakeServer()
-    shell = shell_as("CUSTOMER", server)
+    shell = build_shell_as("CUSTOMER", server)
     shell._last_orders = [WAITING | {"status": "PENDING_APPROVAL", "number": "ORD/000004"}]
 
     shell.onecmd("order pay 1")
 
     assert "ORD/000004 is not waiting for online payment." in capsys.readouterr().out
-    assert calls(server, "POST", "/api/fake-gateway/pay") == []
+    assert get_calls(server, "POST", "/api/fake-gateway/pay") == []
 
 
 # --- "Pay it now?" after placing ---
@@ -159,7 +159,7 @@ def test_row_that_is_not_waiting_for_payment_is_caught_locally(capsys) -> None:
 PRODUCTS = [{"id": "p1", "name": "Cloud Backup", "price_paise": 499_900, "payment_modes": ["ONLINE"], "is_archived": False}]
 
 
-def placing_server(outcome: str = "PAID") -> FakeServer:
+def build_placing_server(outcome: str = "PAID") -> FakeServer:
     server = FakeServer(outcome=outcome)
     original = server.__call__
 
@@ -175,22 +175,22 @@ def placing_server(outcome: str = "PAID") -> FakeServer:
 
 
 def test_pay_now_after_placing(monkeypatch, capsys) -> None:
-    server = placing_server()
+    server = build_placing_server()
     type_in(monkeypatch, ["1", "", "", "y", "y", "success"])
 
-    shell_as("CUSTOMER", server).onecmd("order place")
+    build_shell_as("CUSTOMER", server).onecmd("order place")
 
-    assert calls(server, "POST", "/api/fake-gateway/pay")[0]["order_id"] == "o2"
+    assert get_calls(server, "POST", "/api/fake-gateway/pay")[0]["order_id"] == "o2"
     assert "Paid ORD/000008" in capsys.readouterr().out
 
 
 def test_pay_later_after_placing(monkeypatch, capsys) -> None:
-    server = placing_server()
+    server = build_placing_server()
     type_in(monkeypatch, ["1", "", "", "y", "n"])
 
-    shell_as("CUSTOMER", server).onecmd("order place")
+    build_shell_as("CUSTOMER", server).onecmd("order place")
 
-    assert calls(server, "POST", "/api/fake-gateway/pay") == []
+    assert get_calls(server, "POST", "/api/fake-gateway/pay") == []
     assert "ORD/000008 is waiting for payment. Pay it later with: order pay" in capsys.readouterr().out
 
 
@@ -199,14 +199,14 @@ def test_pay_later_after_placing(monkeypatch, capsys) -> None:
 
 def test_invoice_list_columns_follow_the_role(capsys) -> None:
     for role, has_customer, has_partner in [("CUSTOMER", False, False), ("PARTNER", True, False), ("ADMIN", True, True)]:
-        shell_as(role, FakeServer()).onecmd("invoices")
+        build_shell_as(role, FakeServer()).onecmd("invoices")
         header = capsys.readouterr().out.splitlines()[1]
         assert ("Customer" in header) is has_customer, role
         assert ("Partner" in header) is has_partner, role
 
 
 def test_invoice_show_prints_the_page(capsys) -> None:
-    shell = shell_as("CUSTOMER", FakeServer())
+    shell = build_shell_as("CUSTOMER", FakeServer())
 
     shell.onecmd("invoices")
     shell.onecmd("invoice show 1")
@@ -221,7 +221,7 @@ def test_invoice_show_prints_the_page(capsys) -> None:
 def test_invoice_list_has_no_status_option(capsys) -> None:
     server = FakeServer()
 
-    shell_as("ADMIN", server).onecmd("invoice list --status paid")
+    build_shell_as("ADMIN", server).onecmd("invoice list --status paid")
 
     assert "Unknown option '--status'. Use --page." in capsys.readouterr().out
     assert server.sent == []
@@ -231,7 +231,7 @@ def test_invoice_list_has_no_status_option(capsys) -> None:
 
 
 def test_invoice_page_layout() -> None:
-    page = invoice_page(INVOICE, ASCII).splitlines()
+    page = build_invoice_page(INVOICE, ASCII).splitlines()
 
     assert all(len(line) == 70 for line in page)  # a fixed-width page
     assert page[0] == "+" + "-" * 68 + "+"
@@ -243,7 +243,7 @@ def test_invoice_page_layout() -> None:
 
 
 def test_direct_sale_has_no_sold_through_block() -> None:
-    page = invoice_page(INVOICE | {"partner_name": None}, ASCII)
+    page = build_invoice_page(INVOICE | {"partner_name": None}, ASCII)
 
     assert "Sold through" not in page
     assert "-" * 64 in page  # separators are still there; just no partner block
@@ -257,7 +257,7 @@ def test_long_text_wraps_inside_the_page() -> None:
         "items": [{**INVOICE["items"][0], "product_name": long_name}],
     }
 
-    page = invoice_page(invoice, ASCII).splitlines()
+    page = build_invoice_page(invoice, ASCII).splitlines()
 
     assert all(len(line) == 70 for line in page)
     assert "Bengaluru 560001" in "\n".join(page) and "archiving" in "\n".join(page)
@@ -267,9 +267,9 @@ def test_long_text_wraps_inside_the_page() -> None:
 
 
 def test_help_has_invoices_for_everyone_and_pay_for_customers(capsys) -> None:
-    shell_as("CUSTOMER", FakeServer()).onecmd("help")
+    build_shell_as("CUSTOMER", FakeServer()).onecmd("help")
     customer = capsys.readouterr().out
-    shell_as("ADMIN", FakeServer()).onecmd("help orders")
+    build_shell_as("ADMIN", FakeServer()).onecmd("help orders")
     admin_orders = capsys.readouterr().out
 
     assert "invoices" in customer and "list, show" in customer

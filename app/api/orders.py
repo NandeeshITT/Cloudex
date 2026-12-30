@@ -34,7 +34,7 @@ def get_payment_gateway() -> PaymentGateway:
     return FakePaymentGateway()
 
 
-def _service(
+def _build_order_service(
     session: SessionDep, gateway: Annotated[PaymentGateway, Depends(get_payment_gateway)]
 ) -> OrderService:
     return OrderService(
@@ -48,10 +48,10 @@ def _service(
     )
 
 
-ServiceDep = Annotated[OrderService, Depends(_service)]
+ServiceDep = Annotated[OrderService, Depends(_build_order_service)]
 
 
-def _summary(row: OrderRow) -> OrderSummaryOut:
+def _build_order_summary(row: OrderRow) -> OrderSummaryOut:
     order = row.order
     return OrderSummaryOut(
         id=order.id,
@@ -65,10 +65,10 @@ def _summary(row: OrderRow) -> OrderSummaryOut:
     )
 
 
-def _detail(row: OrderRow) -> OrderOut:
+def _build_order_details(row: OrderRow) -> OrderOut:
     order = row.order
     return OrderOut(
-        **_summary(row).model_dump(),
+        **_build_order_summary(row).model_dump(),
         payment_reference=order.payment_reference,
         updated_at=order.updated_at,
         items=[
@@ -88,10 +88,10 @@ def _detail(row: OrderRow) -> OrderOut:
 def place_order(
     body: OrderCreate, customer: CustomerDep, service: ServiceDep, response: Response
 ) -> OrderOut:
-    placed = service.place(customer, body)
+    placed = service.place_order(customer, body)
     if not placed.created:
         response.status_code = status.HTTP_200_OK  # a retry: the original order
-    return _detail(placed.row)
+    return _build_order_details(placed.row)
 
 
 @router.get("")
@@ -102,31 +102,31 @@ def list_orders(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[OrderSummaryOut]:
-    return [_summary(row) for row in service.list(user, status_filter, limit, offset)]
+    return [_build_order_summary(row) for row in service.list_orders(user, status_filter, limit, offset)]
 
 
 @router.get("/{order_id}")
 def get_order(order_id: uuid.UUID, user: CurrentUserDep, service: ServiceDep) -> OrderOut:
-    return _detail(service.get(user, order_id))
+    return _build_order_details(service.get_order(user, order_id))
 
 
 @router.post("/{order_id}/cancel")
 def cancel_order(order_id: uuid.UUID, customer: CustomerDep, service: ServiceDep) -> OrderOut:
-    return _detail(service.cancel(customer, order_id))
+    return _build_order_details(service.cancel_order(customer, order_id))
 
 
-def _approvals(session: SessionDep, billing: BillingDep) -> ApprovalService:
+def _build_approval_service(session: SessionDep, billing: BillingDep) -> ApprovalService:
     return ApprovalService(session, SqlOrderRepository(session), billing, SqlAuditRepository(session))
 
 
-ApprovalsDep = Annotated[ApprovalService, Depends(_approvals)]
+ApprovalsDep = Annotated[ApprovalService, Depends(_build_approval_service)]
 
 
 @router.post("/{order_id}/approve")
 def approve_order(order_id: uuid.UUID, admin: AdminDep, approvals: ApprovalsDep) -> OrderApprovedOut:
     """Offline payment received: the order is paid and invoiced."""
-    row, invoice_number = approvals.approve(admin, order_id)
-    return OrderApprovedOut(**_detail(row).model_dump(), invoice_number=invoice_number)
+    row, invoice_number = approvals.approve_order(admin, order_id)
+    return OrderApprovedOut(**_build_order_details(row).model_dump(), invoice_number=invoice_number)
 
 
 @router.post("/{order_id}/reject")
@@ -137,4 +137,4 @@ def reject_order(
     body: RejectRequest | None = None,
 ) -> OrderOut:
     """Offline payment not received: the order is rejected, with an optional reason."""
-    return _detail(approvals.reject(admin, order_id, body.reason if body else None))
+    return _build_order_details(approvals.reject_order(admin, order_id, body.reason if body else None))

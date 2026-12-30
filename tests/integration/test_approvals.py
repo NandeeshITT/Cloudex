@@ -37,7 +37,7 @@ def offline_order(client, new_customer, new_product, new_partner):
     return place
 
 
-def audit(session: Session, order_id: str, action: str) -> AuditLog:
+def get_audit_entry(session: Session, order_id: str, action: str) -> AuditLog:
     return session.scalars(
         select(AuditLog).where(AuditLog.entity_id == uuid.UUID(order_id), AuditLog.action == action)
     ).one()
@@ -62,7 +62,7 @@ def test_approval_pays_the_order_with_invoice_and_commission(
     commission = session.scalars(select(CommissionEntry).where(CommissionEntry.invoice_id == invoice.id)).one()
     assert commission.amount_paise == 125_000  # 10% of Rs 12,500
     # Unlike the gateway, a person did this: the audit log records which admin.
-    assert audit(session, order["id"], "ORDER_PAID").actor_user_id == admin_user.id
+    assert get_audit_entry(session, order["id"], "ORDER_PAID").actor_user_id == admin_user.id
 
 
 def test_direct_customer_approval_has_no_commission(client, admin, offline_order, session) -> None:
@@ -110,7 +110,7 @@ def test_rejection_with_a_reason(client, admin, admin_user: User, offline_order,
     assert session.scalar(
         select(func.count()).select_from(Invoice).where(Invoice.order_id == uuid.UUID(order["id"]))
     ) == 0
-    entry = audit(session, order["id"], "ORDER_REJECTED")
+    entry = get_audit_entry(session, order["id"], "ORDER_REJECTED")
     assert entry.actor_user_id == admin_user.id
     assert entry.details == {"from": "PENDING_APPROVAL", "reason": "Bank transfer not received after 7 days"}
 
@@ -121,7 +121,7 @@ def test_rejection_without_a_reason(client, admin, offline_order, session) -> No
     response = client.post(f"/api/orders/{order['id']}/reject", headers=admin)
 
     assert response.json()["status"] == "REJECTED"
-    assert audit(session, order["id"], "ORDER_REJECTED").details["reason"] is None
+    assert get_audit_entry(session, order["id"], "ORDER_REJECTED").details["reason"] is None
 
 
 def test_reason_has_a_length_limit(client, admin, offline_order) -> None:

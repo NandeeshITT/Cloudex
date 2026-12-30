@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 
 from app.adapters.security import CurrentUser
 from app.api.dependencies import AdminDep, SessionDep, require_role
@@ -31,7 +31,7 @@ customers_router = APIRouter(prefix="/api/customers", tags=["customers"])
 AdminOrPartnerDep = Annotated[CurrentUser, Depends(require_role(Role.ADMIN, Role.PARTNER))]
 
 
-def _service(session: SessionDep) -> AccountService:
+def _build_account_service(session: SessionDep) -> AccountService:
     return AccountService(
         session,
         SqlUserRepository(session),
@@ -41,10 +41,10 @@ def _service(session: SessionDep) -> AccountService:
     )
 
 
-ServiceDep = Annotated[AccountService, Depends(_service)]
+ServiceDep = Annotated[AccountService, Depends(_build_account_service)]
 
 
-def _partner_out(row: PartnerRow) -> PartnerOut:
+def _build_partner_response(row: PartnerRow) -> PartnerOut:
     return PartnerOut(
         id=row.partner.id,
         email=row.user.email,
@@ -56,7 +56,7 @@ def _partner_out(row: PartnerRow) -> PartnerOut:
     )
 
 
-def _customer_out(row: CustomerRow) -> CustomerOut:
+def _build_customer_response(row: CustomerRow) -> CustomerOut:
     return CustomerOut(
         id=row.customer.id,
         email=row.user.email,
@@ -70,28 +70,38 @@ def _customer_out(row: CustomerRow) -> CustomerOut:
 
 @partners_router.post("", status_code=status.HTTP_201_CREATED)
 def create_partner(body: PartnerCreate, admin: AdminDep, service: ServiceDep) -> PartnerOut:
-    return _partner_out(service.create_partner(admin, body))
+    return _build_partner_response(service.create_partner(admin, body))
 
 
 @partners_router.get("")
-def list_partners(_: AdminDep, service: ServiceDep) -> list[PartnerOut]:
-    return [_partner_out(row) for row in service.list_partners()]
+def list_partners(
+    _: AdminDep,
+    service: ServiceDep,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[PartnerOut]:
+    return [_build_partner_response(row) for row in service.list_partners(limit, offset)]
 
 
 @partners_router.patch("/{partner_id}/commission")
 def change_commission(
     partner_id: uuid.UUID, body: CommissionUpdate, admin: AdminDep, service: ServiceDep
 ) -> PartnerOut:
-    return _partner_out(service.change_commission(admin, partner_id, body.commission_bps))
+    return _build_partner_response(service.change_commission(admin, partner_id, body.commission_bps))
 
 
 @customers_router.post("", status_code=status.HTTP_201_CREATED)
 def create_customer(
     body: CustomerCreate, user: AdminOrPartnerDep, service: ServiceDep
 ) -> CustomerOut:
-    return _customer_out(service.create_customer(user, body))
+    return _build_customer_response(service.create_customer(user, body))
 
 
 @customers_router.get("")
-def list_customers(user: AdminOrPartnerDep, service: ServiceDep) -> list[CustomerOut]:
-    return [_customer_out(row) for row in service.list_customers(user)]
+def list_customers(
+    user: AdminOrPartnerDep,
+    service: ServiceDep,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[CustomerOut]:
+    return [_build_customer_response(row) for row in service.list_customers(user, limit, offset)]

@@ -13,24 +13,24 @@ BUSINESS_TIMEZONE = ZoneInfo("Asia/Kolkata")
 
 def format_time(iso_text: str) -> str:
     """"2026-12-26T08:35:00Z" -> "26 Dec 2026, 14:05" (Indian time)."""
-    return _local(iso_text).strftime("%d %b %Y, %H:%M")
+    return _convert_to_local_time(iso_text).strftime("%d %b %Y, %H:%M")
 
 
 def format_date(iso_text: str) -> str:
     """"2026-12-26T08:35:00Z" -> "26 Dec 2026" (Indian time)."""
-    return _local(iso_text).strftime("%d %b %Y")
+    return _convert_to_local_time(iso_text).strftime("%d %b %Y")
 
 
-def _local(iso_text: str) -> datetime:
+def _convert_to_local_time(iso_text: str) -> datetime:
     return datetime.fromisoformat(iso_text.replace("Z", "+00:00")).astimezone(BUSINESS_TIMEZONE)
 
 
-def current_month() -> str:
+def get_current_month() -> str:
     """This month in Indian time, e.g. "2026-12"."""
     return datetime.now(BUSINESS_TIMEZONE).strftime("%Y-%m")
 
 
-def month_heading(month: str) -> tuple[str, str]:
+def build_month_heading(month: str) -> tuple[str, str]:
     """"2026-12" -> ("DECEMBER 2026", "1 Dec 2026 to 31 Dec 2026, Indian time")."""
     year, number = int(month[:4]), int(month[5:])
     first = datetime(year, number, 1)
@@ -109,7 +109,7 @@ UNICODE = BoxStyle("─", "│", "┌", "┐", "└", "┘", "┬", "┴", "├"
 ASCII = BoxStyle("-", "|", "+", "+", "+", "+", "+", "+", "+", "+", "+")
 
 
-def current_style() -> BoxStyle:
+def detect_box_style() -> BoxStyle:
     """Box-drawing characters if the terminal can show them, plain ASCII otherwise."""
     encoding = getattr(sys.stdout, "encoding", None) or "ascii"
     try:
@@ -119,9 +119,9 @@ def current_style() -> BoxStyle:
     return UNICODE
 
 
-def box(title: str, lines: list[str], style: BoxStyle | None = None) -> str:
+def draw_box(title: str, lines: list[str], style: BoxStyle | None = None) -> str:
     """A framed block with the title in the top border."""
-    s = style or current_style()
+    s = style or detect_box_style()
     # Room for "─ title ─" so the title never touches the corner.
     inner = max([len(title) + 4, *(len(line) + 2 for line in lines)])
     top = f"{s.line} {title} ".ljust(inner, s.line)
@@ -134,7 +134,7 @@ def box(title: str, lines: list[str], style: BoxStyle | None = None) -> str:
 EMPTY = "-"  # shown, centered, when a cell has no value
 
 
-def table(
+def draw_table(
     headers: list[str],
     rows: list[list[str]],
     right_align: frozenset[int] = frozenset(),
@@ -147,25 +147,25 @@ def table(
     max_width: column number -> width; longer text wraps onto extra lines in the cell.
     A cell holding only "-" (no value) is centered.
     """
-    s = style or current_style()
+    s = style or detect_box_style()
     limits = max_width or {}
 
-    def cell_lines(index: int, cell: str) -> list[str]:
+    def wrap_cell(index: int, cell: str) -> list[str]:
         limit = limits.get(index)
         if limit is None or len(cell) <= limit:
             return [cell]
         return textwrap.wrap(cell, limit, break_long_words=True) or [""]
 
-    wrapped = [[cell_lines(i, str(cell)) for i, cell in enumerate(row)] for row in rows]
+    wrapped = [[wrap_cell(i, str(cell)) for i, cell in enumerate(row)] for row in rows]
     widths = [
         max([len(header), *(len(line) for row in wrapped for line in row[i])])
         for i, header in enumerate(headers)
     ]
 
-    def border(left: str, join: str, right: str) -> str:
+    def draw_border(left: str, join: str, right: str) -> str:
         return left + join.join(s.line * (width + 2) for width in widths) + right
 
-    def line(cells: list[str]) -> str:
+    def draw_line(cells: list[str]) -> str:
         parts = []
         for index, (cell, width) in enumerate(zip(cells, widths)):
             if cell == EMPTY:
@@ -176,20 +176,20 @@ def table(
                 parts.append(cell.ljust(width))
         return s.side + s.side.join(f" {part} " for part in parts) + s.side
 
-    def row_lines(cells: list[list[str]]) -> list[str]:
+    def draw_row(cells: list[list[str]]) -> list[str]:
         """One table row; as tall as its longest wrapped cell."""
         height = max(len(lines) for lines in cells)
         return [
-            line([lines[n] if n < len(lines) else "" for lines in cells])
+            draw_line([lines[n] if n < len(lines) else "" for lines in cells])
             for n in range(height)
         ]
 
     return "\n".join(
         [
-            border(s.top_left, s.top_join, s.top_right),
-            line(headers),
-            border(s.left_join, s.cross, s.right_join),
-            *(text for cells in wrapped for text in row_lines(cells)),
-            border(s.bottom_left, s.bottom_join, s.bottom_right),
+            draw_border(s.top_left, s.top_join, s.top_right),
+            draw_line(headers),
+            draw_border(s.left_join, s.cross, s.right_join),
+            *(text for cells in wrapped for text in draw_row(cells)),
+            draw_border(s.bottom_left, s.bottom_join, s.bottom_right),
         ]
     )

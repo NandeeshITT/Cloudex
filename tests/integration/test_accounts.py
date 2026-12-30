@@ -14,7 +14,7 @@ from app.domain.enums import Role
 Headers = dict[str, str]
 
 
-def new_partner(client: TestClient, admin: Headers, **changes: object) -> dict:
+def create_partner(client: TestClient, admin: Headers, **changes: object) -> dict:
     body = {
         "email": f"partner-{uuid.uuid4().hex[:8]}@example.com",
         "full_name": "North Resellers",
@@ -27,7 +27,7 @@ def new_partner(client: TestClient, admin: Headers, **changes: object) -> dict:
     return response.json()
 
 
-def new_customer(client: TestClient, headers: Headers, **changes: object) -> dict:
+def create_customer(client: TestClient, headers: Headers, **changes: object) -> dict:
     body = {
         "email": f"customer-{uuid.uuid4().hex[:8]}@example.com",
         "full_name": "Ravi Kumar",
@@ -45,7 +45,7 @@ def partner_login(client: TestClient, admin: Headers) -> Callable[[], tuple[dict
 
     def make() -> tuple[dict, Headers]:
         email = f"partner-{uuid.uuid4().hex[:8]}@example.com"
-        partner = new_partner(client, admin, email=email)
+        partner = create_partner(client, admin, email=email)
         login = client.post("/api/auth/login", json={"email": email, "password": "Password123"})
         return partner, {"Authorization": f"Bearer {login.json()['token']}"}
 
@@ -56,7 +56,7 @@ def partner_login(client: TestClient, admin: Headers) -> Callable[[], tuple[dict
 
 
 def test_admin_creates_partner_who_can_then_log_in(client: TestClient, admin: Headers) -> None:
-    partner = new_partner(
+    partner = create_partner(
         client, admin, email="North@Example.com", commission_bps=725, address="  4 Beach Road  "
     )
 
@@ -71,9 +71,9 @@ def test_admin_creates_partner_who_can_then_log_in(client: TestClient, admin: He
 
 
 def test_partner_list_counts_customers(client: TestClient, admin: Headers) -> None:
-    partner = new_partner(client, admin)
-    new_customer(client, admin, partner_id=partner["id"])
-    new_customer(client, admin, partner_id=partner["id"])
+    partner = create_partner(client, admin)
+    create_customer(client, admin, partner_id=partner["id"])
+    create_customer(client, admin, partner_id=partner["id"])
 
     listed = client.get("/api/partners", headers=admin).json()
 
@@ -84,7 +84,7 @@ def test_partner_list_counts_customers(client: TestClient, admin: Headers) -> No
 def test_commission_change_is_saved_and_audited(
     client: TestClient, admin: Headers, admin_user: User, session: Session
 ) -> None:
-    partner = new_partner(client, admin, commission_bps=1000)
+    partner = create_partner(client, admin, commission_bps=1000)
 
     response = client.patch(
         f"/api/partners/{partner['id']}/commission", json={"commission_bps": 800}, headers=admin
@@ -106,7 +106,7 @@ def test_commission_change_is_saved_and_audited(
 def test_only_admin_manages_partners(
     client: TestClient, admin: Headers, as_role, role: Role
 ) -> None:
-    partner = new_partner(client, admin)
+    partner = create_partner(client, admin)
     headers = as_role(role)
 
     responses = [
@@ -133,10 +133,10 @@ def test_unknown_partner_gives_404(client: TestClient, admin: Headers) -> None:
 
 
 def test_admin_creates_direct_and_partner_customers(client: TestClient, admin: Headers) -> None:
-    partner = new_partner(client, admin, full_name="South Resellers")
+    partner = create_partner(client, admin, full_name="South Resellers")
 
-    direct = new_customer(client, admin)
-    resold = new_customer(client, admin, partner_id=partner["id"])
+    direct = create_customer(client, admin)
+    resold = create_customer(client, admin, partner_id=partner["id"])
 
     assert direct["partner_id"] is None and direct["partner_name"] is None
     assert resold["partner_id"] == partner["id"]
@@ -146,7 +146,7 @@ def test_admin_creates_direct_and_partner_customers(client: TestClient, admin: H
 def test_partner_customers_always_belong_to_that_partner(partner_login, client: TestClient) -> None:
     partner, headers = partner_login()
 
-    customer = new_customer(client, headers)
+    customer = create_customer(client, headers)
 
     assert customer["partner_id"] == partner["id"]
 
@@ -176,9 +176,9 @@ def test_partner_sees_only_their_own_customers(
 ) -> None:
     _, partner_a = partner_login()
     _, partner_b = partner_login()
-    a_customer = new_customer(client, partner_a)
-    b_customer = new_customer(client, partner_b)
-    direct = new_customer(client, admin)
+    a_customer = create_customer(client, partner_a)
+    b_customer = create_customer(client, partner_b)
+    direct = create_customer(client, admin)
 
     seen_by_a = {c["id"] for c in client.get("/api/customers", headers=partner_a).json()}
     seen_by_admin = {c["id"] for c in client.get("/api/customers", headers=admin).json()}
@@ -216,7 +216,7 @@ def test_customer_creation_is_audited_with_the_creator(
 ) -> None:
     partner, headers = partner_login()
 
-    customer = new_customer(client, headers, email="meera@example.com")
+    customer = create_customer(client, headers, email="meera@example.com")
 
     [entry] = session.scalars(
         select(AuditLog).where(AuditLog.entity_id == uuid.UUID(customer["id"]))
@@ -233,7 +233,7 @@ def test_customer_creation_is_audited_with_the_creator(
 
 
 def test_email_must_be_unique_across_all_accounts(client: TestClient, admin: Headers) -> None:
-    new_partner(client, admin, email="taken@example.com")
+    create_partner(client, admin, email="taken@example.com")
 
     as_customer = client.post(
         "/api/customers",
@@ -251,7 +251,7 @@ def test_email_must_be_unique_across_all_accounts(client: TestClient, admin: Hea
 
 
 def test_failed_creation_saves_nothing(client: TestClient, admin: Headers, session: Session) -> None:
-    new_partner(client, admin, email="taken@example.com")
+    create_partner(client, admin, email="taken@example.com")
 
     client.post(
         "/api/partners",
@@ -268,3 +268,33 @@ def test_failed_creation_saves_nothing(client: TestClient, admin: Headers, sessi
     assert session.scalars(select(User).where(User.full_name == "Copy")).all() == []
     created = session.scalars(select(AuditLog).where(AuditLog.action == "PARTNER_CREATED")).all()
     assert len(created) == 1
+
+
+# --- paging ---
+
+
+def test_partner_pages_cover_same_named_partners_once(client: TestClient, admin: Headers) -> None:
+    created = {create_partner(client, admin, full_name="Same Name")["id"] for _ in range(3)}
+
+    pages = [
+        client.get(f"/api/partners?limit=1&offset={offset}", headers=admin).json()
+        for offset in range(3)
+    ]
+
+    assert [len(page) for page in pages] == [1, 1, 1]
+    assert {page[0]["id"] for page in pages} == created
+
+
+def test_customer_pages_stay_inside_the_partners_own_customers(
+    partner_login, client: TestClient, admin: Headers
+) -> None:
+    _, headers = partner_login()
+    # All have the same name, so only the id decides their order.
+    own = {create_customer(client, headers)["id"] for _ in range(3)}
+    create_customer(client, admin)
+
+    first = client.get("/api/customers?limit=2", headers=headers).json()
+    second = client.get("/api/customers?limit=2&offset=2", headers=headers).json()
+
+    assert (len(first), len(second)) == (2, 1)
+    assert {c["id"] for c in first + second} == own
