@@ -57,8 +57,8 @@ def test_commission_limits_are_allowed() -> None:
 
 
 def test_customer_needs_an_address_and_partner_is_optional() -> None:
-    base = {"email": "ravi@example.com", "full_name": "Ravi", "password": "Password123"}
+    customer_data = {"email": "ravi@example.com", "full_name": "Ravi", "password": "Password123"}
 
     with pytest.raises(ValidationError):
-        CustomerCreate.model_validate(base | {"billing_address": " "})
-    assert CustomerCreate.model_validate(base | {"billing_address": "12 MG Road"}).partner_id is None
+        CustomerCreate.model_validate(customer_data | {"billing_address": " "})
+    assert CustomerCreate.model_validate(customer_data | {"billing_address": "12 MG Road"}).partner_id is None

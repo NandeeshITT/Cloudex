@@ -32,13 +32,13 @@ def get_current_month() -> str:
 
 def build_month_heading(month: str) -> tuple[str, str]:
     """"2026-12" -> ("DECEMBER 2026", "1 Dec 2026 to 31 Dec 2026, Indian time")."""
-    year, number = int(month[:4]), int(month[5:])
-    first = datetime(year, number, 1)
-    following = datetime(year + 1, 1, 1) if number == 12 else datetime(year, number + 1, 1)
-    last_day = (following - first).days
+    year, month_number = int(month[:4]), int(month[5:])
+    first_day = datetime(year, month_number, 1)
+    next_month_start = datetime(year + 1, 1, 1) if month_number == 12 else datetime(year, month_number + 1, 1)
+    last_day = (next_month_start - first_day).days
     return (
-        first.strftime("%B %Y").upper(),
-        f"1 {first:%b %Y} to {last_day} {first:%b %Y}, Indian time",
+        first_day.strftime("%B %Y").upper(),
+        f"1 {first_day:%b %Y} to {last_day} {first_day:%b %Y}, Indian time",
     )
 
 
@@ -47,12 +47,12 @@ def format_rupees(paise: int) -> str:
     rupees, paise_part = divmod(abs(paise), 100)
     digits = str(rupees)
     if len(digits) > 3:
-        head, tail = digits[:-3], digits[-3:]
-        pairs = []
-        while len(head) > 2:
-            pairs.insert(0, head[-2:])
-            head = head[:-2]
-        digits = ",".join([head, *pairs, tail])
+        leading_digits, last_three_digits = digits[:-3], digits[-3:]
+        digit_pairs = []
+        while len(leading_digits) > 2:
+            digit_pairs.insert(0, leading_digits[-2:])
+            leading_digits = leading_digits[:-2]
+        digits = ",".join([leading_digits, *digit_pairs, last_three_digits])
     sign = "-" if paise < 0 else ""
     return f"{sign}Rs {digits}.{paise_part:02d}"
 
@@ -68,9 +68,9 @@ def parse_rupees(text: str) -> int:
     return int(amount * 100)
 
 
-def format_percent(bps: int) -> str:
+def format_percent(basis_points: int) -> str:
     """725 basis points -> "7.25%"."""
-    return f"{bps / 100:.2f}%"
+    return f"{basis_points / 100:.2f}%"
 
 
 def parse_percent(text: str) -> int:
@@ -121,13 +121,17 @@ def detect_box_style() -> BoxStyle:
 
 def draw_box(title: str, lines: list[str], style: BoxStyle | None = None) -> str:
     """A framed block with the title in the top border."""
-    s = style or detect_box_style()
+    box_style = style or detect_box_style()
     # Room for "─ title ─" so the title never touches the corner.
-    inner = max([len(title) + 4, *(len(line) + 2 for line in lines)])
-    top = f"{s.line} {title} ".ljust(inner, s.line)
-    body = [f"{s.side} {line.ljust(inner - 2)} {s.side}" for line in lines]
+    inner_width = max([len(title) + 4, *(len(line) + 2 for line in lines)])
+    top_border = f"{box_style.line} {title} ".ljust(inner_width, box_style.line)
+    body = [f"{box_style.side} {line.ljust(inner_width - 2)} {box_style.side}" for line in lines]
     return "\n".join(
-        [f"{s.top_left}{top}{s.top_right}", *body, f"{s.bottom_left}{s.line * inner}{s.bottom_right}"]
+        [
+            f"{box_style.top_left}{top_border}{box_style.top_right}",
+            *body,
+            f"{box_style.bottom_left}{box_style.line * inner_width}{box_style.bottom_right}",
+        ]
     )
 
 
@@ -147,49 +151,49 @@ def draw_table(
     max_width: column number -> width; longer text wraps onto extra lines in the cell.
     A cell holding only "-" (no value) is centered.
     """
-    s = style or detect_box_style()
-    limits = max_width or {}
+    box_style = style or detect_box_style()
+    width_limits = max_width or {}
 
-    def wrap_cell(index: int, cell: str) -> list[str]:
-        limit = limits.get(index)
+    def wrap_cell(column_index: int, cell: str) -> list[str]:
+        limit = width_limits.get(column_index)
         if limit is None or len(cell) <= limit:
             return [cell]
         return textwrap.wrap(cell, limit, break_long_words=True) or [""]
 
-    wrapped = [[wrap_cell(i, str(cell)) for i, cell in enumerate(row)] for row in rows]
+    wrapped_rows = [[wrap_cell(column_index, str(cell)) for column_index, cell in enumerate(row)] for row in rows]
     widths = [
-        max([len(header), *(len(line) for row in wrapped for line in row[i])])
-        for i, header in enumerate(headers)
+        max([len(header), *(len(line) for row in wrapped_rows for line in row[column_index])])
+        for column_index, header in enumerate(headers)
     ]
 
     def draw_border(left: str, join: str, right: str) -> str:
-        return left + join.join(s.line * (width + 2) for width in widths) + right
+        return left + join.join(box_style.line * (width + 2) for width in widths) + right
 
     def draw_line(cells: list[str]) -> str:
         parts = []
-        for index, (cell, width) in enumerate(zip(cells, widths)):
+        for column_index, (cell, width) in enumerate(zip(cells, widths)):
             if cell == EMPTY:
                 parts.append(cell.center(width))
-            elif index in right_align:
+            elif column_index in right_align:
                 parts.append(cell.rjust(width))
             else:
                 parts.append(cell.ljust(width))
-        return s.side + s.side.join(f" {part} " for part in parts) + s.side
+        return box_style.side + box_style.side.join(f" {part} " for part in parts) + box_style.side
 
     def draw_row(cells: list[list[str]]) -> list[str]:
         """One table row; as tall as its longest wrapped cell."""
         height = max(len(lines) for lines in cells)
         return [
-            draw_line([lines[n] if n < len(lines) else "" for lines in cells])
-            for n in range(height)
+            draw_line([lines[line_index] if line_index < len(lines) else "" for lines in cells])
+            for line_index in range(height)
         ]
 
     return "\n".join(
         [
-            draw_border(s.top_left, s.top_join, s.top_right),
+            draw_border(box_style.top_left, box_style.top_join, box_style.top_right),
             draw_line(headers),
-            draw_border(s.left_join, s.cross, s.right_join),
-            *(text for cells in wrapped for text in draw_row(cells)),
-            draw_border(s.bottom_left, s.bottom_join, s.bottom_right),
+            draw_border(box_style.left_join, box_style.cross, box_style.right_join),
+            *(text for cells in wrapped_rows for text in draw_row(cells)),
+            draw_border(box_style.bottom_left, box_style.bottom_join, box_style.bottom_right),
         ]
     )

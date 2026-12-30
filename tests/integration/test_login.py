@@ -51,12 +51,12 @@ def test_unknown_email_gets_the_same_answer_as_a_wrong_password(
     client: TestClient, user: User
 ) -> None:
     """Otherwise anyone could find out which emails have an account."""
-    wrong_password = client.post(
+    wrong_password_response = client.post(
         "/api/auth/login", json={"email": user.email, "password": "wrong"}
     )
-    unknown_email = client.post(
+    unknown_email_response = client.post(
         "/api/auth/login", json={"email": "nobody@example.com", "password": "Password123"}
     )
 
-    assert unknown_email.status_code == wrong_password.status_code == 401
-    assert unknown_email.json() == wrong_password.json()
+    assert unknown_email_response.status_code == wrong_password_response.status_code == 401
+    assert unknown_email_response.json() == wrong_password_response.json()

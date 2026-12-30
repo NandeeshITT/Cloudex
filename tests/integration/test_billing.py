@@ -121,11 +121,11 @@ def test_financial_year_starts_on_1_april_indian_time(session, place_order) -> N
     first_minutes_of_april_ist = datetime(2027, 3, 31, 19, 0, tzinfo=UTC)
     last_minute_of_march_ist = datetime(2027, 3, 31, 18, 29, tzinfo=UTC)
 
-    old_year = pay_order(session, place_order(session), last_minute_of_march_ist)
-    new_year = pay_order(session, place_order(session), first_minutes_of_april_ist)
+    old_year_invoice = pay_order(session, place_order(session), last_minute_of_march_ist)
+    new_year_invoice = pay_order(session, place_order(session), first_minutes_of_april_ist)
 
-    assert old_year.number.startswith("INV/2627/")
-    assert new_year.number.startswith("INV/2728/")
+    assert old_year_invoice.number.startswith("INV/2627/")
+    assert new_year_invoice.number.startswith("INV/2728/")
 
 
 def test_only_waiting_orders_can_be_paid(session, place_order) -> None:
@@ -184,14 +184,14 @@ def test_rate_change_affects_only_future_invoices(
 ) -> None:
     """Required test: old ledger entries keep the rate they were written with."""
     partner, _ = new_partner(commission_bps=1000)
-    old = pay_order(session, place_order(session, partner_id=partner["id"], price=100_000))
+    old_invoice = pay_order(session, place_order(session, partner_id=partner["id"], price=100_000))
 
     client.patch(f"/api/partners/{partner['id']}/commission", json={"commission_bps": 500}, headers=admin)
-    new = pay_order(session, place_order(session, partner_id=partner["id"], price=100_000))
+    new_invoice = pay_order(session, place_order(session, partner_id=partner["id"], price=100_000))
 
-    session.refresh(old.commission)
-    assert (old.commission.commission_bps, old.commission.amount_paise) == (1000, 10_000)
-    assert (new.commission.commission_bps, new.commission.amount_paise) == (500, 5_000)
+    session.refresh(old_invoice.commission)
+    assert (old_invoice.commission.commission_bps, old_invoice.commission.amount_paise) == (1000, 10_000)
+    assert (new_invoice.commission.commission_bps, new_invoice.commission.amount_paise) == (500, 5_000)
     total = session.scalar(
         select(func.sum(CommissionEntry.amount_paise)).where(CommissionEntry.partner_id == uuid.UUID(partner["id"]))
     )
@@ -206,15 +206,15 @@ def test_invoices_are_scoped_like_orders(
 ) -> None:
     north, north_headers = new_partner()
     south, _ = new_partner()
-    mine = pay_order(session, place_order(session, partner_id=north["id"]))
-    theirs = pay_order(session, place_order(session, partner_id=south["id"]))
+    north_invoice = pay_order(session, place_order(session, partner_id=north["id"]))
+    south_invoice = pay_order(session, place_order(session, partner_id=south["id"]))
 
-    north_list = {i["id"] for i in client.get("/api/invoices", headers=north_headers).json()}
-    admin_list = {i["id"] for i in client.get("/api/invoices", headers=admin).json()}
+    north_list = {invoice["id"] for invoice in client.get("/api/invoices", headers=north_headers).json()}
+    admin_list = {invoice["id"] for invoice in client.get("/api/invoices", headers=admin).json()}
 
-    assert north_list == {str(mine.id)}
-    assert {str(mine.id), str(theirs.id)} <= admin_list
-    assert client.get(f"/api/invoices/{theirs.id}", headers=north_headers).status_code == 404
+    assert north_list == {str(north_invoice.id)}
+    assert {str(north_invoice.id), str(south_invoice.id)} <= admin_list
+    assert client.get(f"/api/invoices/{south_invoice.id}", headers=north_headers).status_code == 404
 
 
 def test_customer_reads_own_invoice_without_commission(session, client, place_order, new_partner, login) -> None:
@@ -235,9 +235,9 @@ def test_customer_reads_own_invoice_without_commission(session, client, place_or
 
 def test_other_customers_get_404(session, client, place_order, new_customer) -> None:
     invoice = pay_order(session, place_order(session))
-    _, stranger = new_customer()
+    _, stranger_headers = new_customer()
 
-    response = client.get(f"/api/invoices/{invoice.id}", headers=stranger)
+    response = client.get(f"/api/invoices/{invoice.id}", headers=stranger_headers)
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "INVOICE_NOT_FOUND"

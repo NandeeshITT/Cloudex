@@ -47,11 +47,11 @@ def get_current_user(
 CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
 
 
-def require_role(*allowed: Role) -> Callable[[CurrentUser], CurrentUser]:
+def require_role(*allowed_roles: Role) -> Callable[[CurrentUser], CurrentUser]:
     """Build a dependency that lets only the given roles through."""
 
     def check_role(user: CurrentUserDep) -> CurrentUser:
-        if user.role not in allowed:
+        if user.role not in allowed_roles:
             raise PermissionDeniedError(
                 "FORBIDDEN", "Your role is not allowed to do this"
             )

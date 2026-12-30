@@ -187,9 +187,9 @@ def test_spend_for_a_month(capsys) -> None:
     shell.onecmd("report spend 2026-11")
 
     assert server.sent == [("/api/reports/spend", {"month": "2026-11"})]
-    out = capsys.readouterr().out
-    assert "YOUR SPENDING  NOVEMBER 2026" in out
-    assert "1 Nov 2026 to 30 Nov 2026, Indian time" in out
+    output = capsys.readouterr().out
+    assert "YOUR SPENDING  NOVEMBER 2026" in output
+    assert "1 Nov 2026 to 30 Nov 2026, Indian time" in output
 
 
 def test_spend_with_a_bad_month_explains_itself(capsys) -> None:
@@ -231,6 +231,6 @@ def test_report_help_depends_on_the_role(role, visible, hidden, capsys) -> None:
 
     shell.onecmd("help reports")
 
-    out = capsys.readouterr().out
-    assert all(command in out for command in visible)
-    assert not any(command in out for command in hidden)
+    output = capsys.readouterr().out
+    assert all(command in output for command in visible)
+    assert not any(command in output for command in hidden)

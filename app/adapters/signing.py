@@ -8,12 +8,12 @@ and unchanged. Changing even one character gives a different signature.
 import hashlib
 import hmac
 
-PREFIX = "sha256="
+SIGNATURE_PREFIX = "sha256="
 
 
 def create_signature(body: bytes, secret: str) -> str:
     digest = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-    return PREFIX + digest
+    return SIGNATURE_PREFIX + digest
 
 
 def is_valid_signature(body: bytes, signature: str | None, secret: str) -> bool:

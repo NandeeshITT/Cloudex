@@ -36,10 +36,10 @@ Timestamp = Annotated[datetime, mapped_column(server_default=func.now())]
 Paise = Annotated[int, mapped_column(BigInteger)]
 
 
-def build_enum_check(column: str, allowed: type[StrEnum]) -> CheckConstraint:
+def build_enum_check(column: str, allowed_values: type[StrEnum]) -> CheckConstraint:
     """CHECK that a text column holds one of the enum's values."""
-    values = ", ".join(f"'{item.value}'" for item in allowed)
-    return CheckConstraint(f"{column} IN ({values})", name=f"{column}_valid")
+    quoted_values = ", ".join(f"'{allowed_value.value}'" for allowed_value in allowed_values)
+    return CheckConstraint(f"{column} IN ({quoted_values})", name=f"{column}_valid")
 
 
 # --- People ---

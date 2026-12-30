@@ -70,8 +70,8 @@ def test_action_typo_gets_a_suggestion_and_runs_nothing(line: str, suggestion: s
 
     shell.onecmd(line)
 
-    out = capsys.readouterr().out
-    assert "Unknown action" in out and f"Did you mean: {suggestion}" in out
+    output = capsys.readouterr().out
+    assert "Unknown action" in output and f"Did you mean: {suggestion}" in output
     assert calls == []
 
 
@@ -81,10 +81,10 @@ def test_unknown_action_shows_the_group_commands(group: str, capsys) -> None:
 
     shell.onecmd(f"{group} delete")
 
-    out = capsys.readouterr().out
-    assert "Unknown action 'delete'." in out
-    assert f"{group} add" in out  # the group's commands are listed
-    assert "Did you mean" not in out  # "delete" is not close to any action
+    output = capsys.readouterr().out
+    assert "Unknown action 'delete'." in output
+    assert f"{group} add" in output  # the group's commands are listed
+    assert "Did you mean" not in output  # "delete" is not close to any action
     assert calls == []
 
 

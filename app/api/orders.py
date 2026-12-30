@@ -51,24 +51,24 @@ def _build_order_service(
 ServiceDep = Annotated[OrderService, Depends(_build_order_service)]
 
 
-def _build_order_summary(row: OrderRow) -> OrderSummaryOut:
-    order = row.order
+def _build_order_summary(order_row: OrderRow) -> OrderSummaryOut:
+    order = order_row.order
     return OrderSummaryOut(
         id=order.id,
         number=format_order_number(order.number),
         status=order.status,
         payment_mode=order.payment_mode,
         total_paise=order.total_paise,
-        customer_name=row.customer_name,
-        partner_name=row.partner_name,
+        customer_name=order_row.customer_name,
+        partner_name=order_row.partner_name,
         created_at=order.created_at,
     )
 
 
-def _build_order_details(row: OrderRow) -> OrderOut:
-    order = row.order
+def _build_order_details(order_row: OrderRow) -> OrderOut:
+    order = order_row.order
     return OrderOut(
-        **_build_order_summary(row).model_dump(),
+        **_build_order_summary(order_row).model_dump(),
         payment_reference=order.payment_reference,
         updated_at=order.updated_at,
         items=[
@@ -88,10 +88,10 @@ def _build_order_details(row: OrderRow) -> OrderOut:
 def place_order(
     body: OrderCreate, customer: CustomerDep, service: ServiceDep, response: Response
 ) -> OrderOut:
-    placed = service.place_order(customer, body)
-    if not placed.created:
+    placed_order = service.place_order(customer, body)
+    if not placed_order.created:
         response.status_code = status.HTTP_200_OK  # a retry: the original order
-    return _build_order_details(placed.row)
+    return _build_order_details(placed_order.row)
 
 
 @router.get("")
@@ -102,7 +102,7 @@ def list_orders(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[OrderSummaryOut]:
-    return [_build_order_summary(row) for row in service.list_orders(user, status_filter, limit, offset)]
+    return [_build_order_summary(order_row) for order_row in service.list_orders(user, status_filter, limit, offset)]
 
 
 @router.get("/{order_id}")
@@ -125,8 +125,8 @@ ApprovalsDep = Annotated[ApprovalService, Depends(_build_approval_service)]
 @router.post("/{order_id}/approve")
 def approve_order(order_id: uuid.UUID, admin: AdminDep, approvals: ApprovalsDep) -> OrderApprovedOut:
     """Offline payment received: the order is paid and invoiced."""
-    row, invoice_number = approvals.approve_order(admin, order_id)
-    return OrderApprovedOut(**_build_order_details(row).model_dump(), invoice_number=invoice_number)
+    order_row, invoice_number = approvals.approve_order(admin, order_id)
+    return OrderApprovedOut(**_build_order_details(order_row).model_dump(), invoice_number=invoice_number)
 
 
 @router.post("/{order_id}/reject")

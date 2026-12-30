@@ -43,8 +43,8 @@ def test_unexpected_reply_does_not_crash_the_console(capsys) -> None:
 
 
 def test_expired_session_logs_out_and_says_so(capsys) -> None:
-    expired = httpx.Response(401, json={"error": {"code": "NOT_AUTHENTICATED", "message": "Please log in again"}})
-    shell = build_logged_in_shell(lambda request: expired)
+    expired_response = httpx.Response(401, json={"error": {"code": "NOT_AUTHENTICATED", "message": "Please log in again"}})
+    shell = build_logged_in_shell(lambda request: expired_response)
     shell._last_products = [{"id": "p"}]
 
     shell.onecmd("products")
@@ -57,20 +57,20 @@ def test_expired_session_logs_out_and_says_so(capsys) -> None:
 
 
 def test_not_logged_in_still_gets_the_normal_message(capsys) -> None:
-    not_logged_in = httpx.Response(401, json={"error": {"code": "NOT_AUTHENTICATED", "message": "Please log in"}})
-    api = ApiClient("http://test", transport=httpx.MockTransport(lambda request: not_logged_in))
+    not_logged_in_response = httpx.Response(401, json={"error": {"code": "NOT_AUTHENTICATED", "message": "Please log in"}})
+    api = ApiClient("http://test", transport=httpx.MockTransport(lambda request: not_logged_in_response))
     shell = CloudexShell(api)
 
     shell.onecmd("products")
 
-    out = capsys.readouterr().out
-    assert "Error [NOT_AUTHENTICATED]: Please log in" in out
-    assert "expired" not in out
+    output = capsys.readouterr().out
+    assert "Error [NOT_AUTHENTICATED]: Please log in" in output
+    assert "expired" not in output
 
 
 def test_server_error_is_shown_and_the_console_carries_on(capsys) -> None:
-    failing = httpx.Response(500, json={"error": {"code": "INTERNAL_ERROR", "message": "Something went wrong"}})
-    shell = build_logged_in_shell(lambda request: failing)
+    failing_response = httpx.Response(500, json={"error": {"code": "INTERNAL_ERROR", "message": "Something went wrong"}})
+    shell = build_logged_in_shell(lambda request: failing_response)
 
     assert shell.onecmd("products") is False
     assert "Error [INTERNAL_ERROR]: Something went wrong" in capsys.readouterr().out

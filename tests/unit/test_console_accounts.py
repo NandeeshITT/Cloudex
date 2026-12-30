@@ -47,7 +47,7 @@ class FakeServer:
             return httpx.Response(201, json=PARTNERS[0] | body | {"id": "p-new"})
         if path.endswith("/commission"):
             return httpx.Response(200, json=PARTNERS[1] | body)
-        owner = next((p["full_name"] for p in PARTNERS if p["id"] == body.get("partner_id")), None)
+        owner = next((partner["full_name"] for partner in PARTNERS if partner["id"] == body.get("partner_id")), None)
         return httpx.Response(201, json=CUSTOMERS[0] | body | {"partner_name": owner})
 
 
@@ -59,9 +59,9 @@ def build_shell_as(role: str) -> tuple[CloudexShell, FakeServer]:
 
 
 def type_answers(monkeypatch: pytest.MonkeyPatch, typed: list[str], passwords: list[str]) -> None:
-    typed_iter, password_iter = iter(typed), iter(passwords)
-    monkeypatch.setattr("builtins.input", lambda _: next(typed_iter))
-    monkeypatch.setattr("console.shell.getpass.getpass", lambda _: next(password_iter))
+    next_answers, next_passwords = iter(typed), iter(passwords)
+    monkeypatch.setattr("builtins.input", lambda _: next(next_answers))
+    monkeypatch.setattr("console.shell.getpass.getpass", lambda _: next(next_passwords))
 
 
 # --- partners ---
@@ -72,9 +72,9 @@ def test_partner_list_shows_percent_and_customer_count(capsys: pytest.CaptureFix
 
     shell.onecmd("partners")
 
-    out = capsys.readouterr().out
-    assert "10.00%" in out and "7.25%" in out
-    assert "p-north" not in out  # row numbers, never IDs
+    output = capsys.readouterr().out
+    assert "10.00%" in output and "7.25%" in output
+    assert "p-north" not in output  # row numbers, never IDs
 
 
 def test_partner_add_sends_basis_points(monkeypatch, capsys) -> None:
@@ -106,7 +106,7 @@ def test_partner_rate_shows_current_value_and_sends_only_a_change(monkeypatch, c
     shell, server = build_shell_as("ADMIN")
     asked: list[str] = []
     replies = iter(["6"])
-    monkeypatch.setattr("builtins.input", lambda q: asked.append(q) or next(replies))
+    monkeypatch.setattr("builtins.input", lambda question: asked.append(question) or next(replies))
 
     shell.onecmd("partners")
     shell.onecmd("partner rate 2")
@@ -146,10 +146,10 @@ def test_long_address_wraps_instead_of_being_cut(capsys) -> None:
 
     shell.onecmd("customers")
 
-    out = capsys.readouterr().out
+    output = capsys.readouterr().out
     for word in ["Flat", "Sunrise", "Apartments,", "Cross,", "Bengaluru"]:
-        assert word in out
-    assert "..." not in out and "…" not in out
+        assert word in output
+    assert "..." not in output and "…" not in output
 
 
 def test_partner_customer_list_has_no_partner_column(capsys) -> None:
@@ -165,7 +165,7 @@ def test_admin_adds_customer_with_a_partner(monkeypatch, capsys) -> None:
     shell, server = build_shell_as("ADMIN")
     asked: list[str] = []
     replies = iter(["Asha Rao", "asha@example.com", "7 Lake View, Pune", "1"])
-    monkeypatch.setattr("builtins.input", lambda q: asked.append(q) or next(replies))
+    monkeypatch.setattr("builtins.input", lambda question: asked.append(question) or next(replies))
     monkeypatch.setattr("console.shell.getpass.getpass", lambda _: "Secret123")
 
     shell.onecmd("customer add")
@@ -204,12 +204,12 @@ def test_help_shows_new_groups_by_role(capsys) -> None:
     customer, _ = build_shell_as("CUSTOMER")
 
     admin.onecmd("help")
-    admin_out = capsys.readouterr().out
+    admin_output = capsys.readouterr().out
     partner.onecmd("help")
-    partner_out = capsys.readouterr().out
+    partner_output = capsys.readouterr().out
     customer.onecmd("help")
-    customer_out = capsys.readouterr().out
+    customer_output = capsys.readouterr().out
 
-    assert "list, add, rate" in admin_out and "customers" in admin_out
-    assert "partners" not in partner_out and "customers" in partner_out
-    assert "partners" not in customer_out and "customers" not in customer_out
+    assert "list, add, rate" in admin_output and "customers" in admin_output
+    assert "partners" not in partner_output and "customers" in partner_output
+    assert "partners" not in customer_output and "customers" not in customer_output

@@ -5,8 +5,8 @@ import textwrap
 
 from console.formatting import BoxStyle, detect_box_style
 
-WIDTH = 64  # characters of content; with margins and frame, 70 in all
-GAP = 2  # spaces between columns
+CONTENT_WIDTH = 64  # characters of content; with margins and frame, 70 in all
+COLUMN_GAP = 2  # spaces between columns
 
 
 def wrap_text(text: str, width: int) -> list[str]:
@@ -15,21 +15,21 @@ def wrap_text(text: str, width: int) -> list[str]:
 
 def draw_frame(body: list[str], style: BoxStyle | None = None) -> str:
     """Put lines inside a frame with two-space margins."""
-    s = style or detect_box_style()
-    edge = s.line * (WIDTH + 4)
+    box_style = style or detect_box_style()
+    horizontal_edge = box_style.line * (CONTENT_WIDTH + 4)
     return "\n".join(
-        [f"{s.top_left}{edge}{s.top_right}",
-         *(f"{s.side}  {line.ljust(WIDTH)}  {s.side}" for line in body),
-         f"{s.bottom_left}{edge}{s.bottom_right}"]
+        [f"{box_style.top_left}{horizontal_edge}{box_style.top_right}",
+         *(f"{box_style.side}  {line.ljust(CONTENT_WIDTH)}  {box_style.side}" for line in body),
+         f"{box_style.bottom_left}{horizontal_edge}{box_style.bottom_right}"]
     )
 
 
 def draw_rule(style: BoxStyle | None = None) -> str:
-    return (style or detect_box_style()).line * WIDTH
+    return (style or detect_box_style()).line * CONTENT_WIDTH
 
 
 def build_title(*lines: str) -> list[str]:
-    return ["", *(line.center(WIDTH).rstrip() for line in lines), ""]
+    return ["", *(line.center(CONTENT_WIDTH).rstrip() for line in lines), ""]
 
 
 def build_label_lines(pairs: list[tuple[str, str]]) -> list[str]:
@@ -48,14 +48,16 @@ def build_columns(
     """A table without borders. Column 0 takes the spare width and wraps; the
     other columns are as wide as their content and line up on the right."""
     every_row = [headers, *rows, *([footer] if footer else [])]
-    widths = [max(len(row[i]) for row in every_row) for i in range(len(headers))]
-    widths[0] = max(10, WIDTH - sum(widths[1:]) - GAP * (len(headers) - 1))
+    widths = [max(len(row[column_index]) for row in every_row) for column_index in range(len(headers))]
+    widths[0] = max(10, CONTENT_WIDTH - sum(widths[1:]) - COLUMN_GAP * (len(headers) - 1))
 
     def build_line(cells: list[str]) -> list[str]:
-        first = wrap_text(cells[0], widths[0])
-        rest = GAP * " " + (GAP * " ").join(c.rjust(w) for c, w in zip(cells[1:], widths[1:]))
-        out = [f"{first[0].ljust(widths[0])}{rest}".rstrip()]
-        return out + [more for more in first[1:]]
+        first_cell_lines = wrap_text(cells[0], widths[0])
+        other_cells = COLUMN_GAP * " " + (COLUMN_GAP * " ").join(
+            cell.rjust(width) for cell, width in zip(cells[1:], widths[1:])
+        )
+        row_lines = [f"{first_cell_lines[0].ljust(widths[0])}{other_cells}".rstrip()]
+        return row_lines + [extra_line for extra_line in first_cell_lines[1:]]
 
     lines = [*build_line(headers), draw_rule(style)]
     for row in rows:

@@ -57,7 +57,7 @@ def service(session: Session) -> OrderService:
     return OrderService(
         session,  # type: ignore[arg-type]
         Orders(),  # type: ignore[arg-type]
-        SimpleNamespace(get_products_by_id=lambda ids: {PRODUCT.id: PRODUCT}),  # type: ignore[arg-type]
+        SimpleNamespace(get_products_by_id=lambda product_ids: {PRODUCT.id: PRODUCT}),  # type: ignore[arg-type]
         SimpleNamespace(get_customer_by_user=lambda user_id: CUSTOMER),  # type: ignore[arg-type]
         SimpleNamespace(),  # type: ignore[arg-type]
         SimpleNamespace(create_payment=lambda order_id, amount: "pay_test"),  # type: ignore[arg-type]
@@ -75,11 +75,11 @@ NEW_ORDER = OrderCreate(
 def test_simultaneous_duplicate_returns_the_order_the_other_request_saved() -> None:
     session = Session(UNIQUE_CLIENT_ORDER)
 
-    placed = service(session).place_order(ACTOR, NEW_ORDER)
+    placed_order = service(session).place_order(ACTOR, NEW_ORDER)
 
     assert session.rolled_back
-    assert placed.created is False
-    assert placed.row.order.id == SAVED_BY_OTHER_REQUEST.id
+    assert placed_order.created is False
+    assert placed_order.row.order.id == SAVED_BY_OTHER_REQUEST.id
 
 
 def test_other_database_errors_are_not_hidden() -> None:

@@ -15,8 +15,8 @@ def get_month_bounds(month: str, business_timezone: ZoneInfo) -> tuple[datetime,
     """
     if not re.match(MONTH_PATTERN, month):
         raise ValueError("month must look like 2026-12")
-    year, number = int(month[:4]), int(month[5:])
-    next_year, next_number = (year + 1, 1) if number == 12 else (year, number + 1)
-    start = datetime(year, number, 1, tzinfo=business_timezone)
-    end = datetime(next_year, next_number, 1, tzinfo=business_timezone)
+    year, month_number = int(month[:4]), int(month[5:])
+    next_year, next_month_number = (year + 1, 1) if month_number == 12 else (year, month_number + 1)
+    start = datetime(year, month_number, 1, tzinfo=business_timezone)
+    end = datetime(next_year, next_month_number, 1, tzinfo=business_timezone)
     return start.astimezone(UTC), end.astimezone(UTC)

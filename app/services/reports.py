@@ -36,31 +36,31 @@ class ReportService:
     def build_revenue_report(self, month: str) -> RevenueReport:
         """Admin: the month's invoices, split into direct sales and each partner."""
         start, end = get_month_bounds(month, self._timezone)
-        rows = self._reports.get_sales_by_partner(start, end)
-        direct = next((r for r in rows if r.partner_id is None), None)
+        sales_rows = self._reports.get_sales_by_partner(start, end)
+        direct_sales = next((sales_row for sales_row in sales_rows if sales_row.partner_id is None), None)
         partners = [
             PartnerSales(
-                partner_id=r.partner_id,
-                partner_name=r.partner_name or "",
-                invoice_count=r.invoice_count,
-                total_paise=r.total_paise,
-                commission_paise=r.commission_paise,
-                net_paise=r.total_paise - r.commission_paise,
+                partner_id=sales_row.partner_id,
+                partner_name=sales_row.partner_name or "",
+                invoice_count=sales_row.invoice_count,
+                total_paise=sales_row.total_paise,
+                commission_paise=sales_row.commission_paise,
+                net_paise=sales_row.total_paise - sales_row.commission_paise,
             )
-            for r in rows
-            if r.partner_id is not None
+            for sales_row in sales_rows
+            if sales_row.partner_id is not None
         ]
-        total = sum(r.total_paise for r in rows)
-        commission = sum(r.commission_paise for r in rows)
+        total_paise = sum(sales_row.total_paise for sales_row in sales_rows)
+        commission_paise = sum(sales_row.commission_paise for sales_row in sales_rows)
         return RevenueReport(
             month=month,
-            invoice_count=sum(r.invoice_count for r in rows),
-            total_paise=total,
-            commission_paise=commission,
-            net_paise=total - commission,
+            invoice_count=sum(sales_row.invoice_count for sales_row in sales_rows),
+            total_paise=total_paise,
+            commission_paise=commission_paise,
+            net_paise=total_paise - commission_paise,
             direct=DirectSales(
-                invoice_count=direct.invoice_count if direct else 0,
-                total_paise=direct.total_paise if direct else 0,
+                invoice_count=direct_sales.invoice_count if direct_sales else 0,
+                total_paise=direct_sales.total_paise if direct_sales else 0,
             ),
             partners=partners,
         )
@@ -79,26 +79,26 @@ class ReportService:
         elif partner_id is None:
             raise RuleViolationError("PARTNER_ID_REQUIRED", "Choose a partner with partner_id")
 
-        row = self._partners.get_partner_row(partner_id)
-        if row is None:
+        partner_row = self._partners.get_partner_row(partner_id)
+        if partner_row is None:
             raise NotFoundError("PARTNER_NOT_FOUND", "Partner does not exist")
         start, end = get_month_bounds(month, self._timezone)
         entries = self._reports.get_commission_entries(partner_id, start, end)
         return CommissionReport(
             month=month,
             partner_id=partner_id,
-            partner_name=row.user.full_name,
-            month_total_paise=sum(e.amount_paise for e in entries),
+            partner_name=partner_row.user.full_name,
+            month_total_paise=sum(entry.amount_paise for entry in entries),
             all_time_total_paise=self._reports.get_all_time_commission(partner_id),
             entries=[
                 CommissionLine(
-                    invoice_number=e.invoice_number,
-                    issued_at=e.issued_at,
-                    invoice_total_paise=e.invoice_total_paise,
-                    commission_bps=e.commission_bps,
-                    amount_paise=e.amount_paise,
+                    invoice_number=entry.invoice_number,
+                    issued_at=entry.issued_at,
+                    invoice_total_paise=entry.invoice_total_paise,
+                    commission_bps=entry.commission_bps,
+                    amount_paise=entry.amount_paise,
                 )
-                for e in entries
+                for entry in entries
             ],
         )
 
@@ -108,18 +108,18 @@ class ReportService:
         if customer is None:
             raise PermissionDeniedError("FORBIDDEN", "No customer record for this account")
         period = get_month_bounds(month, self._timezone) if month else None
-        count, total = self._reports.get_customer_spend(customer.id, period)
+        invoice_count, total_paise = self._reports.get_customer_spend(customer.id, period)
         return SpendReport(
             month=month,
-            invoice_count=count,
-            total_spent_paise=total,
+            invoice_count=invoice_count,
+            total_spent_paise=total_paise,
             products=[
                 ProductSpend(
-                    product_id=p.product_id,
-                    product_name=p.product_name,
-                    quantity=p.quantity,
-                    total_paise=p.total_paise,
+                    product_id=product.product_id,
+                    product_name=product.product_name,
+                    quantity=product.quantity,
+                    total_paise=product.total_paise,
                 )
-                for p in self._reports.get_products_bought(customer.id, period)
+                for product in self._reports.get_products_bought(customer.id, period)
             ],
         )

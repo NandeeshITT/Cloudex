@@ -30,9 +30,9 @@ class AuthService:
     def login(self, email: str, password: str) -> LoginResult:
         user = self._users.get_user_by_email(email.strip().lower())
         password_hash = user.password_hash if user else _DUMMY_HASH
-        password_ok = verify_password(password, password_hash)
+        password_matches = verify_password(password, password_hash)
 
-        if user is None or not password_ok:
+        if user is None or not password_matches:
             raise AuthenticationError(
                 "INVALID_CREDENTIALS", "Email or password is incorrect"
             )

@@ -88,9 +88,9 @@ class OrderService:
             raise PermissionDeniedError("FORBIDDEN", "No customer record for this account")
 
         # A retry of an order we already have: give back the original.
-        existing = self._orders.find_order_by_client_id(customer.id, data.client_order_id)
-        if existing is not None:
-            return self._build_placed_order(existing.id, actor, created=False)
+        existing_order = self._orders.find_order_by_client_id(customer.id, data.client_order_id)
+        if existing_order is not None:
+            return self._build_placed_order(existing_order.id, actor, created=False)
 
         quantities = combine_order_lines((line.product_id, line.quantity) for line in data.items)
         products = self._get_orderable_products(list(quantities))
@@ -101,19 +101,19 @@ class OrderService:
                     f"Quantity for {products[product_id].name} is {quantity}; "
                     f"the maximum is {MAX_QUANTITY}",
                 )
-        self._check_payment_mode([products[pid] for pid in quantities], data.payment_mode)
+        self._check_payment_mode([products[product_id] for product_id in quantities], data.payment_mode)
 
         # Copy each product's name and price now: later edits never change this order.
         items = [
             OrderItem(
-                product_id=pid,
-                product_name=products[pid].name,
-                unit_price_paise=products[pid].price_paise,
+                product_id=product_id,
+                product_name=products[product_id].name,
+                unit_price_paise=products[product_id].price_paise,
                 quantity=quantity,
             )
-            for pid, quantity in quantities.items()
+            for product_id, quantity in quantities.items()
         ]
-        total = sum(item.unit_price_paise * item.quantity for item in items)
+        total_paise = sum(item.unit_price_paise * item.quantity for item in items)
         status = get_starting_status(data.payment_mode)
         order = Order(
             id=uuid.uuid4(),
@@ -122,13 +122,13 @@ class OrderService:
             client_order_id=data.client_order_id,
             payment_mode=data.payment_mode,
             status=status,
-            total_paise=total,
+            total_paise=total_paise,
             items=items,
         )
         if data.payment_mode is PaymentMode.ONLINE:
             # The fake gateway answers instantly. With a real one, this call would
             # happen outside the transaction (see the outbox idea in the spec).
-            order.payment_reference = self._gateway.create_payment(order.id, total)
+            order.payment_reference = self._gateway.create_payment(order.id, total_paise)
 
         self._orders.add_order(order)
         self._audit.record_action(
@@ -136,7 +136,7 @@ class OrderService:
             AuditAction.ORDER_PLACED,
             "order",
             order.id,
-            {"status": status, "payment_mode": data.payment_mode, "total_paise": total},
+            {"status": status, "payment_mode": data.payment_mode, "total_paise": total_paise},
         )
         try:
             self._session.commit()
@@ -146,9 +146,9 @@ class OrderService:
                 raise
             # The same order was sent twice at the same moment, and the other
             # request saved it first: return that one.
-            existing = self._orders.find_order_by_client_id(customer.id, data.client_order_id)
-            assert existing is not None
-            return self._build_placed_order(existing.id, actor, created=False)
+            existing_order = self._orders.find_order_by_client_id(customer.id, data.client_order_id)
+            assert existing_order is not None
+            return self._build_placed_order(existing_order.id, actor, created=False)
         return self._build_placed_order(order.id, actor, created=True)
 
     def _get_orderable_products(self, product_ids: list[uuid.UUID]) -> dict[uuid.UUID, Product]:
@@ -164,18 +164,20 @@ class OrderService:
         return products
 
     @staticmethod
-    def _check_payment_mode(products: list[Product], chosen: PaymentMode) -> None:
-        allowed = find_common_payment_modes(_get_payment_modes(p) for p in products)
-        if not allowed:
+    def _check_payment_mode(products: list[Product], chosen_mode: PaymentMode) -> None:
+        common_modes = find_common_payment_modes(_get_payment_modes(product) for product in products)
+        if not common_modes:
             raise RuleViolationError(
                 "NO_COMMON_PAYMENT_MODE",
                 "These products have no payment mode in common. Place separate orders.",
             )
-        if chosen not in allowed:
-            blocked = ", ".join(p.name for p in products if chosen not in _get_payment_modes(p))
+        if chosen_mode not in common_modes:
+            blocked_product_names = ", ".join(
+                product.name for product in products if chosen_mode not in _get_payment_modes(product)
+            )
             raise RuleViolationError(
                 "PAYMENT_MODE_NOT_ALLOWED",
-                f"{chosen.value.title()} payment is not available for: {blocked}",
+                f"{chosen_mode.value.title()} payment is not available for: {blocked_product_names}",
             )
 
     # --- viewing ---
@@ -186,10 +188,10 @@ class OrderService:
         return self._orders.list_orders(self._get_scope(actor), status, limit, offset)
 
     def get_order(self, actor: CurrentUser, order_id: uuid.UUID) -> OrderRow:
-        row = self._orders.get_order(order_id, self._get_scope(actor))
-        if row is None:
+        order_row = self._orders.get_order(order_id, self._get_scope(actor))
+        if order_row is None:
             raise _build_order_not_found_error()  # also when it exists but isn't theirs: 404, not 403
-        return row
+        return order_row
 
     # --- cancelling ---
 
@@ -198,15 +200,15 @@ class OrderService:
         order = self._orders.get_order_for_update(order_id, self._get_scope(actor))
         if order is None:
             raise _build_order_not_found_error()
-        current = OrderStatus(order.status)
-        if not can_change_status(current, OrderStatus.CANCELLED):
+        current_status = OrderStatus(order.status)
+        if not can_change_status(current_status, OrderStatus.CANCELLED):
             raise ConflictError(
                 "INVALID_STATUS_CHANGE",
-                _CANNOT_CANCEL.get(current, f"An order that is {current.value} cannot be cancelled."),
+                _CANNOT_CANCEL.get(current_status, f"An order that is {current_status.value} cannot be cancelled."),
             )
         order.status = OrderStatus.CANCELLED
         self._audit.record_action(
-            actor.id, AuditAction.ORDER_CANCELLED, "order", order.id, {"from": current}
+            actor.id, AuditAction.ORDER_CANCELLED, "order", order.id, {"from": current_status}
         )
         self._session.commit()
         return self.get_order(actor, order_id)

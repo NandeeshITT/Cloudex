@@ -101,17 +101,19 @@ def test_failed_payment_marks_failed_without_invoice(client, online_order, sessi
 def test_fake_gateway_checks_the_order(client, online_order, new_customer) -> None:
     order, headers = online_order()
     offline, offline_headers = online_order(mode="OFFLINE")
-    _, stranger = new_customer()
+    _, stranger_headers = new_customer()
 
-    def pay(order_id: str, as_: Headers):
-        return client.post("/api/fake-gateway/pay", json={"order_id": order_id, "outcome": "SUCCEEDED"}, headers=as_)
+    def pay(order_id: str, customer_headers: Headers):
+        return client.post(
+            "/api/fake-gateway/pay", json={"order_id": order_id, "outcome": "SUCCEEDED"}, headers=customer_headers
+        )
 
-    assert pay(order["id"], stranger).status_code == 404  # not yours
-    not_online = pay(offline["id"], offline_headers)
-    assert (not_online.status_code, not_online.json()["error"]["code"]) == (422, "NOT_AN_ONLINE_ORDER")
+    assert pay(order["id"], stranger_headers).status_code == 404  # not yours
+    not_online_response = pay(offline["id"], offline_headers)
+    assert (not_online_response.status_code, not_online_response.json()["error"]["code"]) == (422, "NOT_AN_ONLINE_ORDER")
     pay(order["id"], headers)
-    again = pay(order["id"], headers)
-    assert (again.status_code, again.json()["error"]["code"]) == (409, "NOT_WAITING_FOR_PAYMENT")
+    second_response = pay(order["id"], headers)
+    assert (second_response.status_code, second_response.json()["error"]["code"]) == (409, "NOT_WAITING_FOR_PAYMENT")
 
 
 def test_only_customers_use_the_fake_gateway(client, online_order, admin) -> None:
@@ -169,11 +171,11 @@ def test_same_event_twice_gives_one_invoice(client, online_order, session) -> No
     order, _ = online_order()
     event = build_event(order)
 
-    first = send_callback(client, event)
-    second = send_callback(client, event)
+    first_response = send_callback(client, event)
+    second_response = send_callback(client, event)
 
-    assert (first.json()["result"], second.json()["result"]) == ("PROCESSED", "DUPLICATE")
-    assert second.status_code == 200  # the gateway should stop retrying
+    assert (first_response.json()["result"], second_response.json()["result"]) == ("PROCESSED", "DUPLICATE")
+    assert second_response.status_code == 200  # the gateway should stop retrying
     order_id = uuid.UUID(order["id"])
     assert count_rows(session, Invoice, Invoice.order_id == order_id) == 1
     assert count_rows(session, PaymentEvent, PaymentEvent.order_id == order_id) == 1
@@ -183,9 +185,9 @@ def test_a_different_success_event_for_a_paid_order_is_ignored(client, online_or
     order, _ = online_order()
     send_callback(client, build_event(order))
 
-    later = send_callback(client, build_event(order))
+    later_response = send_callback(client, build_event(order))
 
-    assert later.json()["result"] == "IGNORED"
+    assert later_response.json()["result"] == "IGNORED"
     assert count_rows(session, Invoice, Invoice.order_id == uuid.UUID(order["id"])) == 1
 
 

@@ -119,9 +119,9 @@ class AccountService:
             },
         )
         self._commit()
-        row = self._customers.get_customer_row(customer.id)
-        assert row is not None  # just saved in this request
-        return row
+        customer_row = self._customers.get_customer_row(customer.id)
+        assert customer_row is not None  # just saved in this request
+        return customer_row
 
     def list_customers(self, actor: CurrentUser, limit: int, offset: int) -> list[CustomerRow]:
         """Admins see everyone. Partners see only their own customers."""
@@ -132,19 +132,19 @@ class AccountService:
     # --- helpers ---
 
     def _choose_partner_for_new_customer(
-        self, actor: CurrentUser, requested: uuid.UUID | None
+        self, actor: CurrentUser, requested_partner_id: uuid.UUID | None
     ) -> uuid.UUID | None:
         """Who the new customer belongs to. Decided by the caller's token, never by the body."""
         if actor.role is Role.PARTNER:
-            if requested is not None:
+            if requested_partner_id is not None:
                 raise RuleViolationError(
                     "PARTNER_ID_NOT_ALLOWED",
                     "Partners cannot choose a partner: new customers are always yours",
                 )
             return self._get_own_partner(actor).id
-        if requested is not None and self._partners.get_partner(requested) is None:
+        if requested_partner_id is not None and self._partners.get_partner(requested_partner_id) is None:
             raise NotFoundError("PARTNER_NOT_FOUND", "Partner does not exist")
-        return requested  # None means a direct customer of the admin
+        return requested_partner_id  # None means a direct customer of the admin
 
     def _get_own_partner(self, actor: CurrentUser) -> Partner:
         partner = self._partners.get_partner_by_user(actor.id)
@@ -167,9 +167,9 @@ class AccountService:
         return user
 
     def _get_partner_row(self, partner_id: uuid.UUID) -> PartnerRow:
-        row = self._partners.get_partner_row(partner_id)
-        assert row is not None  # just saved in this request
-        return row
+        partner_row = self._partners.get_partner_row(partner_id)
+        assert partner_row is not None  # just saved in this request
+        return partner_row
 
     def _commit(self) -> None:
         """Save the account, its profile and the audit entry together, or nothing."""

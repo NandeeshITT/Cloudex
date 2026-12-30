@@ -21,7 +21,7 @@ def place_order(
         json={
             "client_order_id": client_order_id or str(uuid.uuid4()),
             "payment_mode": mode,
-            "items": [{"product_id": pid, "quantity": qty} for pid, qty in items],
+            "items": [{"product_id": product_id, "quantity": quantity} for product_id, quantity in items],
         },
         headers=headers,
     )
@@ -48,7 +48,7 @@ def test_online_order_waits_for_payment(client, customer, new_product) -> None:
     assert order["number"].startswith("ORD/")
     assert order["payment_reference"].startswith("pay_")
     assert order["total_paise"] == 2 * 499_900 + 119_900
-    assert {(i["product_name"], i["quantity"], i["line_total_paise"]) for i in order["items"]} == {
+    assert {(item["product_name"], item["quantity"], item["line_total_paise"]) for item in order["items"]} == {
         ("Cloud Backup", 2, 999_800),
         ("Email Hosting", 1, 119_900),
     }
@@ -69,7 +69,7 @@ def test_repeated_product_lines_are_combined(client, customer, new_product) -> N
 
     order = place_order(client, headers, [(product["id"], 1), (product["id"], 2)]).json()
 
-    assert [(i["quantity"], i["line_total_paise"]) for i in order["items"]] == [(3, 300_000)]
+    assert [(item["quantity"], item["line_total_paise"]) for item in order["items"]] == [(3, 300_000)]
 
 
 def test_quantity_limit_applies_after_combining(client, customer, new_product) -> None:
@@ -99,10 +99,10 @@ def test_editing_a_product_never_changes_an_existing_order(
         headers=admin,
     )
 
-    again = client.get(f"/api/orders/{order['id']}", headers=headers).json()
-    assert again["total_paise"] == 499_900
-    assert again["items"][0]["product_name"] == "Cloud Backup"
-    assert again["items"][0]["unit_price_paise"] == 499_900
+    order_after_edit = client.get(f"/api/orders/{order['id']}", headers=headers).json()
+    assert order_after_edit["total_paise"] == 499_900
+    assert order_after_edit["items"][0]["product_name"] == "Cloud Backup"
+    assert order_after_edit["items"][0]["unit_price_paise"] == 499_900
 
 
 def test_archived_product_cannot_be_ordered(client, customer, new_product, admin) -> None:
@@ -153,15 +153,17 @@ def test_products_with_no_common_mode_must_be_split(client, customer, new_produc
 def test_retry_returns_the_original_order(client, customer, new_product, session: Session) -> None:
     _, headers = customer
     product = new_product()
-    key = str(uuid.uuid4())
+    client_order_id = str(uuid.uuid4())
 
-    first = place_order(client, headers, [(product["id"], 1)], client_order_id=key)
-    retry = place_order(client, headers, [(product["id"], 5)], client_order_id=key)
+    first_response = place_order(client, headers, [(product["id"], 1)], client_order_id=client_order_id)
+    retry_response = place_order(client, headers, [(product["id"], 5)], client_order_id=client_order_id)
 
-    assert (first.status_code, retry.status_code) == (201, 200)
-    assert retry.json()["id"] == first.json()["id"]
-    assert retry.json()["items"][0]["quantity"] == 1  # the original, not the retry's contents
-    count = session.scalar(select(func.count()).select_from(Order).where(Order.client_order_id == uuid.UUID(key)))
+    assert (first_response.status_code, retry_response.status_code) == (201, 200)
+    assert retry_response.json()["id"] == first_response.json()["id"]
+    assert retry_response.json()["items"][0]["quantity"] == 1  # the original, not the retry's contents
+    count = session.scalar(
+        select(func.count()).select_from(Order).where(Order.client_order_id == uuid.UUID(client_order_id))
+    )
     assert count == 1
 
 
@@ -198,17 +200,17 @@ def test_placing_an_order_needs_login(client, new_product, session: Session) -> 
 
 
 def test_customers_see_only_their_own_orders(client, new_customer, new_product) -> None:
-    _, alice = new_customer()
-    _, bob = new_customer()
+    _, alice_headers = new_customer()
+    _, bob_headers = new_customer()
     product = new_product()
-    alice_order = place_order(client, alice, [(product["id"], 1)]).json()
-    place_order(client, bob, [(product["id"], 1)])
+    alice_order = place_order(client, alice_headers, [(product["id"], 1)]).json()
+    place_order(client, bob_headers, [(product["id"], 1)])
 
-    listed = {o["id"] for o in client.get("/api/orders", headers=alice).json()}
-    bob_reads_alice = client.get(f"/api/orders/{alice_order['id']}", headers=bob)
+    listed = {order["id"] for order in client.get("/api/orders", headers=alice_headers).json()}
+    bob_reads_alice_response = client.get(f"/api/orders/{alice_order['id']}", headers=bob_headers)
 
     assert listed == {alice_order["id"]}
-    assert bob_reads_alice.status_code == 404  # 404, not 403: existence isn't revealed
+    assert bob_reads_alice_response.status_code == 404  # 404, not 403: existence isn't revealed
 
 
 def test_partners_see_only_their_customers_orders(
@@ -216,21 +218,21 @@ def test_partners_see_only_their_customers_orders(
 ) -> None:
     north, north_headers = new_partner()
     south, _ = new_partner()
-    _, north_customer = new_customer(partner_id=north["id"])
-    _, south_customer = new_customer(partner_id=south["id"])
-    _, direct_customer = new_customer()
+    _, north_customer_headers = new_customer(partner_id=north["id"])
+    _, south_customer_headers = new_customer(partner_id=south["id"])
+    _, direct_customer_headers = new_customer()
     product = new_product()
-    mine = place_order(client, north_customer, [(product["id"], 1)]).json()
-    theirs = place_order(client, south_customer, [(product["id"], 1)]).json()
-    direct = place_order(client, direct_customer, [(product["id"], 1)]).json()
+    north_order = place_order(client, north_customer_headers, [(product["id"], 1)]).json()
+    south_order = place_order(client, south_customer_headers, [(product["id"], 1)]).json()
+    direct_order = place_order(client, direct_customer_headers, [(product["id"], 1)]).json()
 
-    listed = {o["id"] for o in client.get("/api/orders", headers=north_headers).json()}
-    admin_listed = {o["id"] for o in client.get("/api/orders", headers=admin).json()}
+    listed = {order["id"] for order in client.get("/api/orders", headers=north_headers).json()}
+    admin_listed = {order["id"] for order in client.get("/api/orders", headers=admin).json()}
 
-    assert listed == {mine["id"]}
-    assert client.get(f"/api/orders/{theirs['id']}", headers=north_headers).status_code == 404
-    assert client.get(f"/api/orders/{direct['id']}", headers=north_headers).status_code == 404
-    assert {mine["id"], theirs["id"], direct["id"]} <= admin_listed
+    assert listed == {north_order["id"]}
+    assert client.get(f"/api/orders/{south_order['id']}", headers=north_headers).status_code == 404
+    assert client.get(f"/api/orders/{direct_order['id']}", headers=north_headers).status_code == 404
+    assert {north_order["id"], south_order["id"], direct_order["id"]} <= admin_listed
 
 
 def test_status_filter_and_paging(client, customer, new_product, admin) -> None:
@@ -243,8 +245,8 @@ def test_status_filter_and_paging(client, customer, new_product, admin) -> None:
     pending_approval = client.get("/api/orders?status=PENDING_APPROVAL", headers=headers).json()
     first_page = client.get("/api/orders?limit=1", headers=headers).json()
 
-    assert [o["id"] for o in pending_approval] == [offline["id"]]
-    assert [o["id"] for o in first_page] == [newest["id"]]  # newest first
+    assert [order["id"] for order in pending_approval] == [offline["id"]]
+    assert [order["id"] for order in first_page] == [newest["id"]]  # newest first
 
 
 # --- cancelling ---
@@ -255,12 +257,12 @@ def test_customer_cancels_an_unpaid_order(client, customer, new_product, session
     order = place_order(client, headers, [(new_product()["id"], 1)], mode="OFFLINE").json()
 
     response = client.post(f"/api/orders/{order['id']}/cancel", headers=headers)
-    again = client.post(f"/api/orders/{order['id']}/cancel", headers=headers)
+    second_response = client.post(f"/api/orders/{order['id']}/cancel", headers=headers)
 
     assert response.status_code == 200
     assert response.json()["status"] == "CANCELLED"
-    assert again.status_code == 409
-    assert again.json()["error"] == {
+    assert second_response.status_code == 409
+    assert second_response.json()["error"] == {
         "code": "INVALID_STATUS_CHANGE",
         "message": "This order is already cancelled.",
     }
@@ -291,11 +293,11 @@ def test_finished_orders_explain_why_they_cannot_be_cancelled(
 
 
 def test_nobody_cancels_someone_elses_order(client, new_customer, new_product, admin, new_partner) -> None:
-    _, alice = new_customer()
-    _, bob = new_customer()
-    order = place_order(client, alice, [(new_product()["id"], 1)]).json()
+    _, alice_headers = new_customer()
+    _, bob_headers = new_customer()
+    order = place_order(client, alice_headers, [(new_product()["id"], 1)]).json()
 
-    assert client.post(f"/api/orders/{order['id']}/cancel", headers=bob).status_code == 404
+    assert client.post(f"/api/orders/{order['id']}/cancel", headers=bob_headers).status_code == 404
     assert client.post(f"/api/orders/{order['id']}/cancel", headers=admin).status_code == 403
     assert client.post(f"/api/orders/{order['id']}/cancel", headers=new_partner()[1]).status_code == 403
 
@@ -312,7 +314,7 @@ def test_placing_and_cancelling_are_audited(client, customer, new_product, sessi
         select(AuditLog).where(AuditLog.entity_id == uuid.UUID(order["id"])).order_by(AuditLog.created_at)
     ).all()
 
-    assert [e.action for e in entries] == ["ORDER_PLACED", "ORDER_CANCELLED"]
+    assert [entry.action for entry in entries] == ["ORDER_PLACED", "ORDER_CANCELLED"]
     assert entries[0].details == {"status": "PENDING_APPROVAL", "payment_mode": "OFFLINE", "total_paise": 200_000}
     assert entries[1].details == {"from": "PENDING_APPROVAL"}
 

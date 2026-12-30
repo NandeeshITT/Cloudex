@@ -61,15 +61,15 @@ def _ensure_customer(
 
 
 def _ensure_product(
-    session: Session, name: str, price_paise: int, online: bool, offline: bool
+    session: Session, name: str, price_paise: int, allows_online: bool, allows_offline: bool
 ) -> None:
     if session.scalar(select(Product).where(Product.name == name)) is None:
         session.add(
             Product(
                 name=name,
                 price_paise=price_paise,
-                allows_online=online,
-                allows_offline=offline,
+                allows_online=allows_online,
+                allows_offline=allows_offline,
             )
         )
 
@@ -78,14 +78,14 @@ def add_sample_data(session: Session) -> None:
     """Add whatever is missing, all in one transaction."""
     _get_or_create_user(session, "admin@example.com", "Asha Admin", Role.ADMIN)
 
-    north = _get_or_create_partner(
+    north_partner = _get_or_create_partner(
         session,
         "north@example.com",
         "North Resellers",
         commission_bps=1000,
         address="5 Residency Road, Bengaluru",
     )
-    south = _get_or_create_partner(
+    south_partner = _get_or_create_partner(
         session,
         "south@example.com",
         "South Resellers",
@@ -94,10 +94,10 @@ def add_sample_data(session: Session) -> None:
     )
 
     _ensure_customer(
-        session, "ravi@example.com", "Ravi Kumar", "12 MG Road, Bengaluru", north
+        session, "ravi@example.com", "Ravi Kumar", "12 MG Road, Bengaluru", north_partner
     )
     _ensure_customer(
-        session, "meera@example.com", "Meera Nair", "4 Beach Road, Kochi", south
+        session, "meera@example.com", "Meera Nair", "4 Beach Road, Kochi", south_partner
     )
     _ensure_customer(
         session, "direct@example.com", "Dev Direct", "9 Park Street, Kolkata", None

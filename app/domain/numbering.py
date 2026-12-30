@@ -13,8 +13,8 @@ def get_financial_year(moment: datetime, business_timezone: ZoneInfo) -> str:
     if moment.tzinfo is None:
         # Python would assume this computer's time zone, and could pick the wrong year.
         raise ValueError("moment must have a time zone")
-    local = moment.astimezone(business_timezone)
-    start_year = local.year if local.month >= 4 else local.year - 1
+    local_time = moment.astimezone(business_timezone)
+    start_year = local_time.year if local_time.month >= 4 else local_time.year - 1
     return f"{start_year}-{(start_year + 1) % 100:02d}"
 
 

@@ -25,7 +25,7 @@ from console.formatting import (
     draw_table,
 )
 
-MODES = {"online": ["ONLINE"], "offline": ["OFFLINE"], "both": ["ONLINE", "OFFLINE"]}
+PAYMENT_MODES_BY_WORD = {"online": ["ONLINE"], "offline": ["OFFLINE"], "both": ["ONLINE", "OFFLINE"]}
 ADDRESS_WIDTH = 30  # longer addresses wrap onto extra lines in tables
 PAGE_SIZE = 50  # rows per page, in every list
 MAX_QUANTITY = 100
@@ -223,8 +223,8 @@ class CloudexShell(cmd.Cmd):
         return [name[3:] for name in self.get_names() if name.startswith("do_") and name != "do_EOF"]
 
     def _update_prompt(self) -> None:
-        who = f" {self.api.email} ({self.api.role.lower()})" if self.api.role else ""
-        self.prompt = f"cloudex{who}> "
+        user_label = f" {self.api.email} ({self.api.role.lower()})" if self.api.role else ""
+        self.prompt = f"cloudex{user_label}> "
 
     @property
     def _is_admin(self) -> bool:
@@ -238,14 +238,21 @@ class CloudexShell(cmd.Cmd):
         if role is None:
             if topic:
                 print("Log in first to see those commands.")
-            print(draw_box("Commands", _align_two_columns([(l.command, l.description) for l in LOGGED_OUT_HELP])))
+            print(draw_box("Commands", _align_two_columns(
+                [(help_line.command, help_line.description) for help_line in LOGGED_OUT_HELP]
+            )))
             return
         if not topic:
-            groups = [g for g in HELP_GROUPS if g.get_visible_lines(role)]
-            print(draw_box("Commands", _align_two_columns([(g.name, g.build_summary(role)) for g in groups])))
+            groups = [help_group for help_group in HELP_GROUPS if help_group.get_visible_lines(role)]
+            print(draw_box("Commands", _align_two_columns(
+                [(help_group.name, help_group.build_summary(role)) for help_group in groups]
+            )))
             print("Type 'help products' for details.")
             return
-        group = next((g for g in HELP_GROUPS if topic in (g.name, g.name.rstrip("s"))), None)
+        group = next(
+            (help_group for help_group in HELP_GROUPS if topic in (help_group.name, help_group.name.rstrip("s"))),
+            None,
+        )
         if group is None or not group.get_visible_lines(role):
             print(f"No help for '{topic}'. Type 'help' to see the topics.")
             return
@@ -254,7 +261,9 @@ class CloudexShell(cmd.Cmd):
     def _print_help_group(self, group: HelpGroup) -> None:
         role = self.api.role or ""
         lines = group.get_visible_lines(role)
-        print(draw_box(group.title, _align_two_columns([(l.command, l.description) for l in lines])))
+        print(draw_box(group.title, _align_two_columns(
+            [(help_line.command, help_line.description) for help_line in lines]
+        )))
         if group.tip and role in group.tip_roles:
             print(f"Tip: {group.tip}")
 
@@ -355,7 +364,7 @@ class CloudexShell(cmd.Cmd):
     @staticmethod
     def _ask_row_number(
         question: str,
-        last: Callable[[], list[dict[str, Any]]],
+        get_last_rows: Callable[[], list[dict[str, Any]]],
         show_page: Callable[[int], None],
         page: int = 1,
     ) -> tuple[str, int]:
@@ -364,7 +373,7 @@ class CloudexShell(cmd.Cmd):
         Returns the answer and the page it belongs to.
         """
         while True:
-            has_next, has_previous = len(last()) == PAGE_SIZE, page > 1
+            has_next, has_previous = len(get_last_rows()) == PAGE_SIZE, page > 1
             hints = [*(["n: next page"] if has_next else []), *(["p: previous page"] if has_previous else [])]
             answer = input(f"{question}{f' ({', '.join(hints)})' if hints else ''}: ").strip()
             if answer.lower() == "n" and has_next:
@@ -373,7 +382,7 @@ class CloudexShell(cmd.Cmd):
             elif answer.lower() == "p" and has_previous:
                 page -= 1
                 show_page(page)
-            elif answer and not last():
+            elif answer and not get_last_rows():
                 print("  This page is empty. Type p for the previous page.")
             else:
                 return answer, page
@@ -382,7 +391,7 @@ class CloudexShell(cmd.Cmd):
     def _pick_row(
         cls,
         args: list[str],
-        last: Callable[[], list[dict[str, Any]]],
+        get_last_rows: Callable[[], list[dict[str, Any]]],
         show_page: Callable[[int], None],
         example: str,
         list_command: str,
@@ -392,20 +401,20 @@ class CloudexShell(cmd.Cmd):
             raise ValueError(f"Give one row number, for example: {example}")
         if not args:
             show_page(1)
-            if not last():
+            if not get_last_rows():
                 raise ValueError("There is nothing to choose from.")
-            answer, _ = cls._ask_row_number("Row number", last, show_page)
+            answer, _ = cls._ask_row_number("Row number", get_last_rows, show_page)
             args = [answer]
         choice = args[0]
         if not choice.isdigit():
             raise ValueError(f"Use the row number from the list, for example: {example}")
-        rows = last()
+        rows = get_last_rows()
         if not rows:
             raise ValueError(f"Run '{list_command}' first, then use a row number from that list.")
-        number = int(choice)
-        if not 1 <= number <= len(rows):
+        row_number = int(choice)
+        if not 1 <= row_number <= len(rows):
             raise ValueError(f"Choose a row between 1 and {len(rows)}.")
-        return rows[number - 1]
+        return rows[row_number - 1]
 
     # --- products ---
 
@@ -433,13 +442,13 @@ class CloudexShell(cmd.Cmd):
             return
         rows = [
             [
-                str(number),
-                p["name"],
-                format_rupees(p["price_paise"]),
-                "/".join(m.lower() for m in p["payment_modes"]),
-                "archived" if p["is_archived"] else "active",
+                str(row_number),
+                product["name"],
+                format_rupees(product["price_paise"]),
+                "/".join(mode.lower() for mode in product["payment_modes"]),
+                "archived" if product["is_archived"] else "active",
             ]
-            for number, p in enumerate(products, start=1)
+            for row_number, product in enumerate(products, start=1)
         ]
         print(
             draw_table(
@@ -507,9 +516,9 @@ class CloudexShell(cmd.Cmd):
         self._print_product("Unarchived", self.api.post(f"/api/products/{product['id']}/unarchive"))
 
     @staticmethod
-    def _print_product(verb: str, p: dict[str, Any]) -> None:
-        modes = "/".join(m.lower() for m in p["payment_modes"])
-        print(f"{verb}: {p['name']}  {format_rupees(p['price_paise'])}  {modes}")
+    def _print_product(verb: str, product: dict[str, Any]) -> None:
+        modes = "/".join(mode.lower() for mode in product["payment_modes"])
+        print(f"{verb}: {product['name']}  {format_rupees(product['price_paise'])}  {modes}")
 
     # --- partners (admin) ---
 
@@ -528,14 +537,14 @@ class CloudexShell(cmd.Cmd):
             return
         rows = [
             [
-                str(number),
-                p["full_name"],
-                p["email"],
-                format_percent(p["commission_bps"]),
-                str(p["customer_count"]),
-                p["address"],
+                str(row_number),
+                partner["full_name"],
+                partner["email"],
+                format_percent(partner["commission_bps"]),
+                str(partner["customer_count"]),
+                partner["address"],
             ]
-            for number, p in enumerate(partners, start=1)
+            for row_number, partner in enumerate(partners, start=1)
         ]
         print(
             draw_table(
@@ -559,25 +568,28 @@ class CloudexShell(cmd.Cmd):
             "address": input("  Address: "),
             "commission_bps": parse_percent(input("  Commission %: ")),
         }
-        p = self.api.post("/api/partners", body)
-        print(f"Created: {p['full_name']}  {p['email']}  {format_percent(p['commission_bps'])}")
+        created_partner = self.api.post("/api/partners", body)
+        print(
+            f"Created: {created_partner['full_name']}  {created_partner['email']}  "
+            f"{format_percent(created_partner['commission_bps'])}"
+        )
 
     def _change_partner_rate(self, args: list[str]) -> None:
         partner = self._pick_row(
             args, lambda: self._last_partners, self._show_partners_to_choose,
             "partner rate 2", "partners",
         )
-        current = partner["commission_bps"]
+        current_bps = partner["commission_bps"]
         print(f"Changing commission for {partner['full_name']} (press Enter to keep the current value)")
-        answer = input(f"  Commission % [{current / 100:.2f}]: ").strip()
-        if not answer or parse_percent(answer) == current:
+        answer = input(f"  Commission % [{current_bps / 100:.2f}]: ").strip()
+        if not answer or parse_percent(answer) == current_bps:
             print("No changes made.")
             return
         updated_partner = self.api.patch(
             f"/api/partners/{partner['id']}/commission", {"commission_bps": parse_percent(answer)}
         )
         print(
-            f"{updated_partner['full_name']}: {format_percent(current)} -> "
+            f"{updated_partner['full_name']}: {format_percent(current_bps)} -> "
             f"{format_percent(updated_partner['commission_bps'])}. "
             "New invoices use the new rate."
         )
@@ -600,13 +612,13 @@ class CloudexShell(cmd.Cmd):
         headers = ["#", "Name", "Email", *(["Partner"] if self._is_admin else []), "Address"]
         rows = [
             [
-                str(number),
-                c["full_name"],
-                c["email"],
-                *([c["partner_name"] or EMPTY] if self._is_admin else []),
-                c["billing_address"],
+                str(row_number),
+                customer["full_name"],
+                customer["email"],
+                *([customer["partner_name"] or EMPTY] if self._is_admin else []),
+                customer["billing_address"],
             ]
-            for number, c in enumerate(customers, start=1)
+            for row_number, customer in enumerate(customers, start=1)
         ]
         address_column = len(headers) - 1
         print(draw_table(headers, rows, right_align=frozenset({0}), max_width={address_column: ADDRESS_WIDTH}))
@@ -667,8 +679,8 @@ class CloudexShell(cmd.Cmd):
         orders = self.api.get("/api/orders", **params)
         self._last_orders = orders
         if not orders:
-            default = f"No orders with status {status.lower()}." if status else "No orders."
-            print(empty_message or default)
+            default_message = f"No orders with status {status.lower()}." if status else "No orders."
+            print(empty_message or default_message)
             return
         # Customers see only their own orders, so the Customer column is for admins and partners.
         headers = [
@@ -679,19 +691,19 @@ class CloudexShell(cmd.Cmd):
         ]
         rows = [
             [
-                str(number),
-                o["number"],
-                format_time(o["created_at"]),
-                *([] if self.api.role == "CUSTOMER" else [o["customer_name"]]),
-                *([o["partner_name"] or EMPTY] if self._is_admin else []),
-                STATUS_WORDS[o["status"]],
-                o["payment_mode"].lower(),
-                format_rupees(o["total_paise"]),
+                str(row_number),
+                order["number"],
+                format_time(order["created_at"]),
+                *([] if self.api.role == "CUSTOMER" else [order["customer_name"]]),
+                *([order["partner_name"] or EMPTY] if self._is_admin else []),
+                STATUS_WORDS[order["status"]],
+                order["payment_mode"].lower(),
+                format_rupees(order["total_paise"]),
             ]
-            for number, o in enumerate(orders, start=1)
+            for row_number, order in enumerate(orders, start=1)
         ]
         print(draw_table(headers, rows, right_align=frozenset({0, len(headers) - 1})))
-        _print_page_note("orders", "order list", page, len(orders), choosing, more="older ones")
+        _print_page_note("orders", "order list", page, len(orders), choosing, more_label="older ones")
 
     def _pick_order(self, args: list[str]) -> dict[str, Any]:
         return self._pick_row(
@@ -718,7 +730,7 @@ class CloudexShell(cmd.Cmd):
             details.append(("Partner", order["partner_name"] or EMPTY))
         print(draw_box(order["number"], _align_two_columns(details)))
         print(_build_order_lines_table(
-            [(i["product_name"], i["quantity"], i["unit_price_paise"]) for i in order["items"]]
+            [(item["product_name"], item["quantity"], item["unit_price_paise"]) for item in order["items"]]
         ))
 
     def _place_order(self, args: list[str]) -> None:
@@ -730,7 +742,7 @@ class CloudexShell(cmd.Cmd):
         if not self._last_products:
             return
         print('New order (press Enter at "Product number" when you are done)')
-        chosen: dict[str, dict[str, Any]] = {}  # product id -> product, from any page
+        chosen_products: dict[str, dict[str, Any]] = {}  # product id -> product, from any page
         quantities: dict[str, int] = {}  # product id -> quantity; repeats are added together
         while True:
             choice, page = self._ask_row_number(
@@ -748,17 +760,20 @@ class CloudexShell(cmd.Cmd):
                 print(f"  You already have {MAX_QUANTITY} of {product['name']}, the most one order allows.")
                 continue
             quantities[product["id"]] = already_chosen + _ask_quantity(already_chosen)
-            chosen[product["id"]] = product
+            chosen_products[product["id"]] = product
         if not quantities:
             print("No products chosen. Nothing was ordered.")
             return
 
-        mode = _choose_payment_mode(list(chosen.values()))
+        mode = _choose_payment_mode(list(chosen_products.values()))
         if mode is None:
             return
         print(f"Order summary (payment: {mode.lower()})")
         print(_build_order_lines_table(
-            [(p["name"], quantities[p["id"]], p["price_paise"]) for p in chosen.values()]
+            [
+                (product["name"], quantities[product["id"]], product["price_paise"])
+                for product in chosen_products.values()
+            ]
         ))
         if not _confirm("Place this order?"):
             print("Nothing was ordered.")
@@ -778,7 +793,7 @@ class CloudexShell(cmd.Cmd):
             # One key per order: if the request is sent again, the server returns the same order.
             "client_order_id": str(uuid.uuid4()),
             "payment_mode": mode,
-            "items": [{"product_id": pid, "quantity": qty} for pid, qty in quantities.items()],
+            "items": [{"product_id": product_id, "quantity": quantity} for product_id, quantity in quantities.items()],
         }
         try:
             return self.api.post("/api/orders", body)
@@ -793,8 +808,8 @@ class CloudexShell(cmd.Cmd):
         if not _confirm(f"Cancel {order['number']} ({format_rupees(order['total_paise'])})?"):
             print("Nothing was changed.")
             return
-        cancelled = self.api.post(f"/api/orders/{order['id']}/cancel")
-        print(f"Cancelled {cancelled['number']}")
+        cancelled_order = self.api.post(f"/api/orders/{order['id']}/cancel")
+        print(f"Cancelled {cancelled_order['number']}")
 
     # --- paying (simulated gateway) ---
 
@@ -831,9 +846,9 @@ class CloudexShell(cmd.Cmd):
         else:
             print("Nothing else was ordered.")
 
-    def _place_order_again(self, failed: dict[str, Any]) -> None:
+    def _place_order_again(self, failed_order: dict[str, Any]) -> None:
         """Place the same products again as a new order that waits for payment."""
-        details = self.api.get(f"/api/orders/{failed['id']}")
+        details = self.api.get(f"/api/orders/{failed_order['id']}")
         quantities = {item["product_id"]: item["quantity"] for item in details["items"]}
         order = self._submit_order(details["payment_mode"], quantities)
         print(f"Placed {order['number']} again. It is waiting for payment. "
@@ -869,8 +884,8 @@ class CloudexShell(cmd.Cmd):
         if not _confirm(question):
             print("Nothing was changed.")
             return
-        approved = self.api.post(f"/api/orders/{order['id']}/approve")
-        print(f"Approved {approved['number']}. Invoice {approved['invoice_number']} created.")
+        approved_order = self.api.post(f"/api/orders/{order['id']}/approve")
+        print(f"Approved {approved_order['number']}. Invoice {approved_order['invoice_number']} created.")
 
     def _reject_order(self, args: list[str]) -> None:
         order = self._pick_waiting_for_approval(args, "order reject 2")
@@ -881,8 +896,8 @@ class CloudexShell(cmd.Cmd):
             print("Nothing was changed.")
             return
         body = {"reason": reason} if reason else None
-        rejected = self.api.post(f"/api/orders/{order['id']}/reject", body)
-        print(f"Rejected {rejected['number']}.")
+        rejected_order = self.api.post(f"/api/orders/{order['id']}/reject", body)
+        print(f"Rejected {rejected_order['number']}.")
 
     # --- reports ---
 
@@ -940,34 +955,34 @@ class CloudexShell(cmd.Cmd):
         ]
         rows = [
             [
-                str(number),
-                i["number"],
-                format_time(i["issued_at"]),
-                i["order_number"],
-                *([] if self.api.role == "CUSTOMER" else [i["billing_name"]]),
-                *([i["partner_name"] or EMPTY] if self._is_admin else []),
-                format_rupees(i["total_paise"]),
+                str(row_number),
+                invoice["number"],
+                format_time(invoice["issued_at"]),
+                invoice["order_number"],
+                *([] if self.api.role == "CUSTOMER" else [invoice["billing_name"]]),
+                *([invoice["partner_name"] or EMPTY] if self._is_admin else []),
+                format_rupees(invoice["total_paise"]),
             ]
-            for number, i in enumerate(invoices, start=1)
+            for row_number, invoice in enumerate(invoices, start=1)
         ]
         print(draw_table(headers, rows, right_align=frozenset({0, len(headers) - 1})))
-        _print_page_note("invoices", "invoice list", page, len(invoices), choosing, more="older ones")
+        _print_page_note("invoices", "invoice list", page, len(invoices), choosing, more_label="older ones")
 
     def _show_invoice(self, args: list[str]) -> None:
-        chosen = self._pick_row(
+        chosen_invoice = self._pick_row(
             args,
             lambda: self._last_invoices,
             lambda page: self._list_invoices(_build_page_args(page), choosing=True),
             "invoice show 2",
             "invoices",
         )
-        print(build_invoice_page(self.api.get(f"/api/invoices/{chosen['id']}")))
+        print(build_invoice_page(self.api.get(f"/api/invoices/{chosen_invoice['id']}")))
 
 
 def _suggest_closest(word: str, choices: list[str], prefix: str = "") -> str:
     """" Did you mean: partner add" for a near miss, or "" if nothing is close."""
-    close = difflib.get_close_matches(word, choices, n=1, cutoff=0.6)
-    return f" Did you mean: {prefix}{close[0]}" if close else ""
+    closest_matches = difflib.get_close_matches(word, choices, n=1, cutoff=0.6)
+    return f" Did you mean: {prefix}{closest_matches[0]}" if closest_matches else ""
 
 
 def _build_order_lines_table(lines: list[tuple[str, int, int]]) -> str:
@@ -994,25 +1009,25 @@ def _ask_quantity(already_chosen: int) -> int:
     most_allowed = MAX_QUANTITY - already_chosen
     reminder = f" You already have {already_chosen} in this order." if already_chosen else ""
     while True:
-        text = input("  Quantity [1]: ").strip() or "1"
-        if text.isdigit() and 1 <= int(text) <= most_allowed:
-            return int(text)
+        answer = input("  Quantity [1]: ").strip() or "1"
+        if answer.isdigit() and 1 <= int(answer) <= most_allowed:
+            return int(answer)
         print(f"  Enter a whole number from 1 to {most_allowed}.{reminder}")
 
 
 def _choose_payment_mode(products: list[dict[str, Any]]) -> str | None:
     """Offer only the modes every chosen product allows. None: there is no such mode."""
-    common = set.intersection(*(set(p["payment_modes"]) for p in products))
-    if not common:
+    common_modes = set.intersection(*(set(product["payment_modes"]) for product in products))
+    if not common_modes:
         print("These products have no payment mode in common. Place separate orders.")
         return None
-    if len(common) == 1:
-        [mode] = common
+    if len(common_modes) == 1:
+        [mode] = common_modes
         print(f"  Payment: {mode.lower()} (the only option for these products)")
         return mode
     while True:
         answer = input("  Payment, online/offline: ").strip().upper()
-        if answer in common:
+        if answer in common_modes:
             return answer
         print("  Type online or offline.")
 
@@ -1026,15 +1041,15 @@ def _build_empty_message(items: str, page: int) -> str:
 
 
 def _print_page_note(
-    items: str, command: str, page: int, count: int, choosing: bool = False, more: str = "more"
+    items: str, command: str, page: int, row_count: int, choosing: bool = False, more_label: str = "more"
 ) -> None:
     """After a full page, say which rows these are and how to see the next ones."""
-    if count < PAGE_SIZE:
+    if row_count < PAGE_SIZE:
         return
-    first = (page - 1) * PAGE_SIZE + 1
+    first_row = (page - 1) * PAGE_SIZE + 1
     # While choosing a row, the question itself offers the next page.
-    hint = "" if choosing else f" Type '{command} --page {page + 1}' for {more}."
-    print(f"Showing {items} {first}-{first + PAGE_SIZE - 1}.{hint}")
+    hint = "" if choosing else f" Type '{command} --page {page + 1}' for {more_label}."
+    print(f"Showing {items} {first_row}-{first_row + PAGE_SIZE - 1}.{hint}")
 
 
 def _read_list_options(
@@ -1042,25 +1057,25 @@ def _read_list_options(
 ) -> tuple[str | None, int]:
     """Read --page <n>, and --status <name> or --all where the list supports them."""
     status, page = None, 1
-    rest = list(args)
-    while rest:
-        option = rest.pop(0).lower()
+    remaining_args = list(args)
+    while remaining_args:
+        option = remaining_args.pop(0).lower()
         if option == "--all" and allow_all:
             continue  # a plain switch with no value; the product list reads it
-        value = rest.pop(0) if rest else ""
+        value = remaining_args.pop(0) if remaining_args else ""
         if option == "--status" and allow_status:
             status = value.upper()
             if status not in STATUS_WORDS:
-                names = ", ".join(name.lower() for name in STATUS_WORDS)
-                raise ValueError(f"Unknown status '{value}'. Use one of: {names}")
+                status_names = ", ".join(status_name.lower() for status_name in STATUS_WORDS)
+                raise ValueError(f"Unknown status '{value}'. Use one of: {status_names}")
         elif option == "--page":
             if not value.isdigit() or int(value) < 1:
                 raise ValueError("Page must be a number from 1, for example: --page 2")
             page = int(value)
         else:
-            others = [*(["--status"] if allow_status else []), *(["--all"] if allow_all else [])]
-            allowed = " or ".join([*others, "--page"])
-            raise ValueError(f"Unknown option '{option}'. Use {allowed}.")
+            other_options = [*(["--status"] if allow_status else []), *(["--all"] if allow_all else [])]
+            allowed_options = " or ".join([*other_options, "--page"])
+            raise ValueError(f"Unknown option '{option}'. Use {allowed_options}.")
     return status, page
 
 
@@ -1086,19 +1101,19 @@ def _ask_simulated_result() -> str:
 
 def _ask_new_password() -> str:
     """Ask twice, hidden, so a typo doesn't lock the new user out."""
-    first = getpass.getpass("  Password: ")
-    if getpass.getpass("  Password again: ") != first:
+    password = getpass.getpass("  Password: ")
+    if getpass.getpass("  Password again: ") != password:
         raise ValueError("The passwords do not match. Nothing was created.")
-    return first
+    return password
 
 
 def _parse_payment_modes(text: str) -> list[str]:
     try:
-        return MODES[text.strip().lower()]
+        return PAYMENT_MODES_BY_WORD[text.strip().lower()]
     except KeyError:
         raise ValueError("Payment must be online, offline or both") from None
 
 
 def _describe_payment_modes(modes: list[str]) -> str:
     """["ONLINE", "OFFLINE"] -> "both". The reverse of _parse_payment_modes()."""
-    return next(word for word, value in MODES.items() if value == modes)
+    return next(word for word, value in PAYMENT_MODES_BY_WORD.items() if value == modes)

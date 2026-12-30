@@ -50,9 +50,9 @@ def test_invalid_product_is_rejected(changes: dict[str, object]) -> None:
 
 
 def test_update_keeps_only_sent_fields() -> None:
-    update = ProductUpdate.model_validate({"price_paise": 599_900})
+    product_update = ProductUpdate.model_validate({"price_paise": 599_900})
 
-    assert update.model_fields_set == {"price_paise"}
+    assert product_update.model_fields_set == {"price_paise"}
 
 
 @pytest.mark.parametrize("body", [{}, {"name": None}], ids=["empty", "null name"])

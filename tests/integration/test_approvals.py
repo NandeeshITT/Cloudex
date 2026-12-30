@@ -17,8 +17,8 @@ def offline_order(client, new_customer, new_product, new_partner):
 
     def place(mode: str = "OFFLINE", partner: bool = True) -> tuple[dict, Headers]:
         if partner:
-            p, _ = new_partner(commission_bps=1000)
-            _, headers = new_customer(partner_id=p["id"])
+            new_partner_data, _ = new_partner(commission_bps=1000)
+            _, headers = new_customer(partner_id=new_partner_data["id"])
         else:
             _, headers = new_customer()
         product = new_product(price_paise=1_250_000)
@@ -79,10 +79,10 @@ def test_direct_customer_approval_has_no_commission(client, admin, offline_order
 def test_online_orders_cannot_be_approved_or_rejected(client, admin, offline_order, session) -> None:
     order, _ = offline_order(mode="ONLINE")
 
-    approve = client.post(f"/api/orders/{order['id']}/approve", headers=admin)
-    reject = client.post(f"/api/orders/{order['id']}/reject", headers=admin)
+    approve_response = client.post(f"/api/orders/{order['id']}/approve", headers=admin)
+    reject_response = client.post(f"/api/orders/{order['id']}/reject", headers=admin)
 
-    for response in (approve, reject):
+    for response in (approve_response, reject_response):
         assert response.status_code == 422
         assert response.json()["error"] == {
             "code": "ONLINE_ORDER",
@@ -136,7 +136,7 @@ def test_reason_has_a_length_limit(client, admin, offline_order) -> None:
 
 
 @pytest.mark.parametrize(
-    ("first", "then", "message"),
+    ("first_action", "second_action", "message"),
     [
         ("approve", "approve", "This order is already paid."),
         ("approve", "reject", "This order is already paid."),
@@ -144,11 +144,11 @@ def test_reason_has_a_length_limit(client, admin, offline_order) -> None:
         ("reject", "reject", "This order was already rejected."),
     ],
 )
-def test_decided_orders_explain_themselves(client, admin, offline_order, first, then, message) -> None:
+def test_decided_orders_explain_themselves(client, admin, offline_order, first_action, second_action, message) -> None:
     order, _ = offline_order()
-    client.post(f"/api/orders/{order['id']}/{first}", headers=admin)
+    client.post(f"/api/orders/{order['id']}/{first_action}", headers=admin)
 
-    response = client.post(f"/api/orders/{order['id']}/{then}", headers=admin)
+    response = client.post(f"/api/orders/{order['id']}/{second_action}", headers=admin)
 
     assert response.status_code == 409
     assert response.json()["error"] == {"code": "INVALID_STATUS_CHANGE", "message": message}

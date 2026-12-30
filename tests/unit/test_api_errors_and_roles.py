@@ -94,7 +94,7 @@ def test_unexpected_error_is_logged_for_investigation(client: TestClient, caplog
     with caplog.at_level("ERROR", logger="cloudex"):
         client.get("/crash")
 
-    [record] = [r for r in caplog.records if r.name == "cloudex"]
+    [record] = [record for record in caplog.records if record.name == "cloudex"]
     assert "GET /crash" in record.getMessage()
     assert record.exc_info is not None  # the full traceback is in the log
     assert "secret internal detail" in str(record.exc_info[1])
@@ -120,7 +120,7 @@ def test_database_down_is_a_temporary_503(caplog) -> None:
         "code": "SERVICE_UNAVAILABLE",
         "message": "The database is not reachable. Please try again shortly.",
     }
-    assert any(r.name == "cloudex" and r.exc_info for r in caplog.records)
+    assert any(record.name == "cloudex" and record.exc_info for record in caplog.records)
 
 
 def test_broken_json_gets_a_plain_message(client: TestClient) -> None:

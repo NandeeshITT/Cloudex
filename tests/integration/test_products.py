@@ -48,7 +48,7 @@ def test_only_admin_can_change_products(
         client.post(f"/api/products/{product_id}/archive", headers=headers),
     ]
 
-    assert [r.status_code for r in responses] == [403, 403, 403]
+    assert [response.status_code for response in responses] == [403, 403, 403]
 
 
 def test_listing_needs_login(client: TestClient) -> None:
@@ -80,8 +80,8 @@ def test_archived_products_are_hidden_from_customers(
     )
     admin_view = client.get("/api/products?include_archived=true", headers=admin)
 
-    assert [p["id"] for p in customer_view.json()] == [kept["id"]]
-    assert {p["id"] for p in admin_view.json()} == {kept["id"], archived["id"]}
+    assert [product["id"] for product in customer_view.json()] == [kept["id"]]
+    assert {product["id"] for product in admin_view.json()} == {kept["id"], archived["id"]}
 
 
 def test_archive_twice_is_harmless_and_keeps_the_row(
@@ -89,13 +89,13 @@ def test_archive_twice_is_harmless_and_keeps_the_row(
 ) -> None:
     product_id = create_product(client, admin)["id"]
 
-    first = client.post(f"/api/products/{product_id}/archive", headers=admin)
-    second = client.post(f"/api/products/{product_id}/archive", headers=admin)
+    first_response = client.post(f"/api/products/{product_id}/archive", headers=admin)
+    second_response = client.post(f"/api/products/{product_id}/archive", headers=admin)
 
-    assert first.status_code == second.status_code == 200
-    assert second.json()["is_archived"] is True
-    stored = session.scalar(select(Product).where(Product.id == uuid.UUID(product_id)))
-    assert stored is not None
+    assert first_response.status_code == second_response.status_code == 200
+    assert second_response.json()["is_archived"] is True
+    stored_product = session.scalar(select(Product).where(Product.id == uuid.UUID(product_id)))
+    assert stored_product is not None
 
 
 def test_archived_product_cannot_be_edited(client: TestClient, admin: dict[str, str]) -> None:
@@ -116,17 +116,17 @@ def test_active_names_are_unique_ignoring_case(
     first = create_product(client, admin, name="Cloud Backup")
     other = create_product(client, admin, name="Email Hosting")
 
-    duplicate = client.post(
+    duplicate_response = client.post(
         "/api/products",
         json={"name": "cloud backup", "price_paise": 100, "payment_modes": ["ONLINE"]},
         headers=admin,
     )
-    rename = client.patch(
+    rename_response = client.patch(
         f"/api/products/{other['id']}", json={"name": "CLOUD BACKUP"}, headers=admin
     )
 
-    assert duplicate.status_code == rename.status_code == 409
-    assert duplicate.json()["error"]["code"] == "PRODUCT_NAME_TAKEN"
+    assert duplicate_response.status_code == rename_response.status_code == 409
+    assert duplicate_response.json()["error"]["code"] == "PRODUCT_NAME_TAKEN"
 
     client.post(f"/api/products/{first['id']}/archive", headers=admin)
     assert create_product(client, admin, name="Cloud Backup")["is_archived"] is False
@@ -156,22 +156,22 @@ def test_unarchive_puts_product_back_on_sale(
     client.post(f"/api/products/{product_id}/archive", headers=admin)
 
     response = client.post(f"/api/products/{product_id}/unarchive", headers=admin)
-    again = client.post(f"/api/products/{product_id}/unarchive", headers=admin)
+    second_response = client.post(f"/api/products/{product_id}/unarchive", headers=admin)
     customer_view = client.get("/api/products", headers=as_role(Role.CUSTOMER))
 
-    assert response.status_code == again.status_code == 200
+    assert response.status_code == second_response.status_code == 200
     assert response.json()["is_archived"] is False
-    assert product_id in [p["id"] for p in customer_view.json()]
+    assert product_id in [product["id"] for product in customer_view.json()]
 
 
 def test_unarchive_refuses_when_an_active_product_has_the_name(
     client: TestClient, admin: dict[str, str]
 ) -> None:
-    old = create_product(client, admin, name="Cloud Backup")
-    client.post(f"/api/products/{old['id']}/archive", headers=admin)
+    archived_product = create_product(client, admin, name="Cloud Backup")
+    client.post(f"/api/products/{archived_product['id']}/archive", headers=admin)
     create_product(client, admin, name="CLOUD BACKUP")
 
-    response = client.post(f"/api/products/{old['id']}/unarchive", headers=admin)
+    response = client.post(f"/api/products/{archived_product['id']}/unarchive", headers=admin)
 
     assert response.status_code == 409
     assert response.json()["error"] == {
@@ -238,7 +238,7 @@ def test_actions_that_change_nothing_are_not_recorded(
     client.post(f"/api/products/{product_id}/archive", headers=admin)
     client.post(f"/api/products/{product_id}/archive", headers=admin)
 
-    assert [e.action for e in get_audit_entries(session, product_id)] == [
+    assert [entry.action for entry in get_audit_entries(session, product_id)] == [
         "PRODUCT_CREATED",
         "PRODUCT_ARCHIVED",
     ]
@@ -252,7 +252,7 @@ def test_archive_and_unarchive_are_recorded(
     client.post(f"/api/products/{product_id}/archive", headers=admin)
     client.post(f"/api/products/{product_id}/unarchive", headers=admin)
 
-    assert [e.action for e in get_audit_entries(session, product_id)] == [
+    assert [entry.action for entry in get_audit_entries(session, product_id)] == [
         "PRODUCT_CREATED",
         "PRODUCT_ARCHIVED",
         "PRODUCT_UNARCHIVED",
@@ -295,7 +295,7 @@ def test_product_pages_cover_everything_once(client: TestClient, admin: dict[str
         for offset in (0, 2, 4)
     ]
 
-    assert [[p["id"] for p in page] for page in pages] == [created[:2], created[2:], []]
+    assert [[product["id"] for product in page] for page in pages] == [created[:2], created[2:], []]
 
 
 def test_archived_only_is_for_admins(client: TestClient, admin: dict[str, str], as_role) -> None:
@@ -308,8 +308,8 @@ def test_archived_only_is_for_admins(client: TestClient, admin: dict[str, str], 
         "/api/products?archived_only=true", headers=as_role(Role.CUSTOMER)
     ).json()
 
-    assert [p["id"] for p in admin_view] == [archived["id"]]
-    assert [p["id"] for p in customer_view] == [kept["id"]]
+    assert [product["id"] for product in admin_view] == [archived["id"]]
+    assert [product["id"] for product in customer_view] == [kept["id"]]
 
 
 @pytest.mark.parametrize("path", ["/api/products", "/api/partners", "/api/customers"])

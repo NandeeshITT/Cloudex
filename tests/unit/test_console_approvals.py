@@ -40,7 +40,7 @@ def build_admin_shell(server: FakeServer) -> CloudexShell:
 def type_in(monkeypatch, answers: list[str]) -> list[str]:
     asked: list[str] = []
     replies = iter(answers)
-    monkeypatch.setattr("builtins.input", lambda q: asked.append(q) or next(replies))
+    monkeypatch.setattr("builtins.input", lambda question: asked.append(question) or next(replies))
     return asked
 
 
@@ -106,11 +106,11 @@ def test_row_not_waiting_for_approval_is_caught_locally(command: str, capsys) ->
 
 def test_help_shows_approve_and_reject_only_to_admins(capsys) -> None:
     build_admin_shell(FakeServer()).onecmd("help orders")
-    admin_out = capsys.readouterr().out
+    admin_output = capsys.readouterr().out
     api = ApiClient("http://test", transport=httpx.MockTransport(FakeServer()))
     api.role, api.email = "CUSTOMER", "c@example.com"
     CloudexShell(api).onecmd("help orders")
-    customer_out = capsys.readouterr().out
+    customer_output = capsys.readouterr().out
 
-    assert "order approve" in admin_out and "order reject" in admin_out
-    assert "order approve" not in customer_out and "order reject" not in customer_out
+    assert "order approve" in admin_output and "order reject" in admin_output
+    assert "order approve" not in customer_output and "order reject" not in customer_output

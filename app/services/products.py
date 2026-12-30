@@ -16,7 +16,7 @@ from app.repositories.products import ProductRepository
 from app.schemas.products import ProductCreate, ProductUpdate
 
 ACTIVE_NAME_INDEX = "uq_products_active_name"
-_ENTITY = "product"
+_ENTITY_TYPE = "product"
 
 
 def _build_name_taken_error() -> ConflictError:
@@ -62,7 +62,7 @@ class ProductService:
         self._audit.record_action(
             actor_id,
             AuditAction.PRODUCT_CREATED,
-            _ENTITY,
+            _ENTITY_TYPE,
             product.id,
             {"name": product.name, "price_paise": product.price_paise, "payment_modes": _get_payment_modes(product)},
         )
@@ -96,7 +96,7 @@ class ProductService:
         }
         if not changes:
             return product  # nothing really changed, so nothing to save or record
-        self._audit.record_action(actor_id, AuditAction.PRODUCT_UPDATED, _ENTITY, product.id, changes)
+        self._audit.record_action(actor_id, AuditAction.PRODUCT_UPDATED, _ENTITY_TYPE, product.id, changes)
         self._commit()
         return product
 
@@ -105,7 +105,7 @@ class ProductService:
         product = self._get_product(product_id)
         if not product.is_archived:
             product.is_archived = True
-            self._audit.record_action(actor_id, AuditAction.PRODUCT_ARCHIVED, _ENTITY, product.id)
+            self._audit.record_action(actor_id, AuditAction.PRODUCT_ARCHIVED, _ENTITY_TYPE, product.id)
             self._commit()
         return product
 
@@ -117,7 +117,7 @@ class ProductService:
         if self._products.is_active_name_taken(product.name):
             raise _build_unarchive_name_taken_error(product.name)
         product.is_archived = False
-        self._audit.record_action(actor_id, AuditAction.PRODUCT_UNARCHIVED, _ENTITY, product.id)
+        self._audit.record_action(actor_id, AuditAction.PRODUCT_UNARCHIVED, _ENTITY_TYPE, product.id)
         self._commit(on_name_clash=lambda: _build_unarchive_name_taken_error(product.name))
         return product
 

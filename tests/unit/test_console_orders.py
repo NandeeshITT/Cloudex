@@ -57,7 +57,7 @@ def type_in(monkeypatch: pytest.MonkeyPatch, answers: list[str]) -> list[str]:
     """Feed answers to input(); returns the questions that were asked."""
     asked: list[str] = []
     replies = iter(answers)
-    monkeypatch.setattr("builtins.input", lambda q: asked.append(q) or next(replies))
+    monkeypatch.setattr("builtins.input", lambda question: asked.append(question) or next(replies))
     return asked
 
 
@@ -118,10 +118,10 @@ def test_bad_answers_are_asked_again(monkeypatch, capsys) -> None:
 
     shell.onecmd("order place")
 
-    out = capsys.readouterr().out
-    assert "Choose a product between 1 and 3." in out
-    assert "Enter a whole number from 1 to 100." in out
-    assert "Type online or offline." in out
+    output = capsys.readouterr().out
+    assert "Choose a product between 1 and 3." in output
+    assert "Enter a whole number from 1 to 100." in output
+    assert "Type online or offline." in output
     assert get_posted_orders(server)[0]["items"] == [{"product_id": "both", "quantity": 5}]
 
 
@@ -132,8 +132,8 @@ def test_repeated_product_cannot_pass_the_limit(monkeypatch, capsys) -> None:
 
     shell.onecmd("order place")
 
-    out = capsys.readouterr().out
-    assert out.count("Enter a whole number from 1 to 40. You already have 60 in this order.") == 2
+    output = capsys.readouterr().out
+    assert output.count("Enter a whole number from 1 to 40. You already have 60 in this order.") == 2
     assert get_posted_orders(server)[0]["items"] == [{"product_id": "both", "quantity": 100}]
 
 
@@ -158,10 +158,10 @@ def test_dropped_connection_retries_once_with_the_same_order_key(monkeypatch, ca
 
     shell.onecmd("order place")
 
-    first, second = get_posted_orders(server)
-    assert first["client_order_id"] == second["client_order_id"]
-    out = capsys.readouterr().out
-    assert "Trying once more with the same order key" in out and "Placed" in out
+    first_request, second_request = get_posted_orders(server)
+    assert first_request["client_order_id"] == second_request["client_order_id"]
+    output = capsys.readouterr().out
+    assert "Trying once more with the same order key" in output and "Placed" in output
 
 
 def test_summary_shows_lines_and_total(monkeypatch, capsys) -> None:
@@ -170,9 +170,9 @@ def test_summary_shows_lines_and_total(monkeypatch, capsys) -> None:
 
     shell.onecmd("order place")
 
-    out = capsys.readouterr().out
-    assert "Order summary (payment: online)" in out
-    assert "Rs 9,998.00" in out and "Rs 11,197.00" in out  # 2 x 4,999 and the total
+    output = capsys.readouterr().out
+    assert "Order summary (payment: online)" in output
+    assert "Rs 9,998.00" in output and "Rs 11,197.00" in output  # 2 x 4,999 and the total
 
 
 # --- listing and showing ---
@@ -183,11 +183,11 @@ def test_customer_list_has_no_customer_column_and_uses_plain_words(capsys) -> No
 
     shell.onecmd("orders")
 
-    out = capsys.readouterr().out
-    header = out.splitlines()[1]
+    output = capsys.readouterr().out
+    header = output.splitlines()[1]
     assert "Customer" not in header and "Partner" not in header
-    assert "waiting for approval" in out and "PENDING_APPROVAL" not in out
-    assert format_time(ORDER["created_at"]) == "26 Dec 2026, 14:05" and "26 Dec 2026, 14:05" in out
+    assert "waiting for approval" in output and "PENDING_APPROVAL" not in output
+    assert format_time(ORDER["created_at"]) == "26 Dec 2026, 14:05" and "26 Dec 2026, 14:05" in output
 
 
 def test_admin_list_has_customer_and_partner_columns(capsys) -> None:
@@ -251,8 +251,8 @@ def test_show_uses_the_row_number(capsys) -> None:
     shell.onecmd("order show 1")
 
     assert server.sent[-1][:2] == ("GET", "/api/orders/o1")
-    out = capsys.readouterr().out
-    assert "ORD/000007" in out and "Cloud Backup" in out and "Total" in out
+    output = capsys.readouterr().out
+    assert "ORD/000007" in output and "Cloud Backup" in output and "Total" in output
 
 
 # --- cancelling ---
@@ -289,10 +289,10 @@ def test_help_shows_place_and_cancel_only_to_customers(capsys) -> None:
     admin, _ = build_shell_as("ADMIN")
 
     customer.onecmd("help")
-    customer_out = capsys.readouterr().out
+    customer_output = capsys.readouterr().out
     admin.onecmd("help")
-    admin_out = capsys.readouterr().out
+    admin_output = capsys.readouterr().out
 
-    assert "list, place, show, pay, cancel" in customer_out
-    orders_line = next(line for line in admin_out.splitlines() if "orders" in line)
+    assert "list, place, show, pay, cancel" in customer_output
+    orders_line = next(line for line in admin_output.splitlines() if "orders" in line)
     assert orders_line.split("orders", 1)[1].strip(" │|") == "list, show, approve, reject"

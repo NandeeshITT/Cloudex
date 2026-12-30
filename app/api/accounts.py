@@ -44,27 +44,27 @@ def _build_account_service(session: SessionDep) -> AccountService:
 ServiceDep = Annotated[AccountService, Depends(_build_account_service)]
 
 
-def _build_partner_response(row: PartnerRow) -> PartnerOut:
+def _build_partner_response(partner_row: PartnerRow) -> PartnerOut:
     return PartnerOut(
-        id=row.partner.id,
-        email=row.user.email,
-        full_name=row.user.full_name,
-        commission_bps=row.partner.commission_bps,
-        address=row.partner.address,
-        customer_count=row.customer_count,
-        created_at=row.partner.created_at,
+        id=partner_row.partner.id,
+        email=partner_row.user.email,
+        full_name=partner_row.user.full_name,
+        commission_bps=partner_row.partner.commission_bps,
+        address=partner_row.partner.address,
+        customer_count=partner_row.customer_count,
+        created_at=partner_row.partner.created_at,
     )
 
 
-def _build_customer_response(row: CustomerRow) -> CustomerOut:
+def _build_customer_response(customer_row: CustomerRow) -> CustomerOut:
     return CustomerOut(
-        id=row.customer.id,
-        email=row.user.email,
-        full_name=row.user.full_name,
-        billing_address=row.customer.billing_address,
-        partner_id=row.customer.partner_id,
-        partner_name=row.partner_name,
-        created_at=row.customer.created_at,
+        id=customer_row.customer.id,
+        email=customer_row.user.email,
+        full_name=customer_row.user.full_name,
+        billing_address=customer_row.customer.billing_address,
+        partner_id=customer_row.customer.partner_id,
+        partner_name=customer_row.partner_name,
+        created_at=customer_row.customer.created_at,
     )
 
 
@@ -80,7 +80,7 @@ def list_partners(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[PartnerOut]:
-    return [_build_partner_response(row) for row in service.list_partners(limit, offset)]
+    return [_build_partner_response(partner_row) for partner_row in service.list_partners(limit, offset)]
 
 
 @partners_router.patch("/{partner_id}/commission")
@@ -104,4 +104,4 @@ def list_customers(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[CustomerOut]:
-    return [_build_customer_response(row) for row in service.list_customers(user, limit, offset)]
+    return [_build_customer_response(customer_row) for customer_row in service.list_customers(user, limit, offset)]

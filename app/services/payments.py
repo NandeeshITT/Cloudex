@@ -141,10 +141,10 @@ class FakeGatewayService:
         self._secret = webhook_secret
 
     def simulate_payment(self, actor: CurrentUser, order_id: uuid.UUID, outcome: PaymentEventStatus) -> CallbackResult:
-        row = self._orders.get_order(order_id, get_order_scope(actor, self._customers, self._partners))
-        if row is None:
+        order_row = self._orders.get_order(order_id, get_order_scope(actor, self._customers, self._partners))
+        if order_row is None:
             raise NotFoundError("ORDER_NOT_FOUND", "Order does not exist")
-        order = row.order
+        order = order_row.order
         if order.payment_mode != PaymentMode.ONLINE or order.payment_reference is None:
             raise RuleViolationError(
                 "NOT_AN_ONLINE_ORDER", "This order is paid offline; the admin approves it"

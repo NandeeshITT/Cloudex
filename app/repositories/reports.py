@@ -81,8 +81,11 @@ class SqlReportRepository:
             .group_by(Order.partner_id, partner_user.full_name)
             .order_by(partner_user.full_name.nulls_first())
         )
-        return [SalesRow(pid, name, int(count), int(total), int(commission))
-                for pid, name, count, total, commission in self._session.execute(query)]
+        return [
+            SalesRow(partner_id, partner_name, int(invoice_count), int(total_paise), int(commission_paise))
+            for partner_id, partner_name, invoice_count, total_paise, commission_paise
+            in self._session.execute(query)
+        ]
 
     def get_commission_entries(self, partner_id: uuid.UUID, start: datetime, end: datetime) -> list[CommissionRow]:
         query = (
@@ -101,7 +104,7 @@ class SqlReportRepository:
             )
             .order_by(CommissionEntry.created_at, Invoice.number)
         )
-        return [CommissionRow(*row) for row in self._session.execute(query)]
+        return [CommissionRow(*result) for result in self._session.execute(query)]
 
     def get_all_time_commission(self, partner_id: uuid.UUID) -> int:
         """Partner earnings are simply the sum of their ledger entries."""
@@ -119,8 +122,8 @@ class SqlReportRepository:
             .join(Order, Order.id == Invoice.order_id)
             .where(Order.customer_id == customer_id)
         )
-        count, total = self._session.execute(_limit_to_period(query, period)).one()
-        return int(count), int(total)
+        invoice_count, total_paise = self._session.execute(_limit_to_period(query, period)).one()
+        return int(invoice_count), int(total_paise)
 
     def get_products_bought(
         self, customer_id: uuid.UUID, period: tuple[datetime, datetime] | None = None
@@ -129,16 +132,16 @@ class SqlReportRepository:
         latest_name = func.array_agg(
             aggregate_order_by(InvoiceItem.product_name, Invoice.issued_at.desc())
         )[1]
-        total = func.sum(InvoiceItem.line_total_paise)
+        total_paid = func.sum(InvoiceItem.line_total_paise)
         query = (
-            select(InvoiceItem.product_id, latest_name, func.sum(InvoiceItem.quantity), total)
+            select(InvoiceItem.product_id, latest_name, func.sum(InvoiceItem.quantity), total_paid)
             .join(Invoice, Invoice.id == InvoiceItem.invoice_id)
             .join(Order, Order.id == Invoice.order_id)
             .where(Order.customer_id == customer_id)
         )
-        query = _limit_to_period(query, period).group_by(InvoiceItem.product_id).order_by(total.desc())
-        return [ProductRow(pid, name, int(quantity), int(amount))
-                for pid, name, quantity, amount in self._session.execute(query)]
+        query = _limit_to_period(query, period).group_by(InvoiceItem.product_id).order_by(total_paid.desc())
+        return [ProductRow(product_id, product_name, int(quantity), int(total_paise))
+                for product_id, product_name, quantity, total_paise in self._session.execute(query)]
 
 
 def _limit_to_period(query, period: tuple[datetime, datetime] | None):

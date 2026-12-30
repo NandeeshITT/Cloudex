@@ -24,8 +24,8 @@ class InvoiceService:
         return self._invoices.list_invoices(get_order_scope(actor, self._customers, self._partners), limit, offset)
 
     def get_invoice(self, actor: CurrentUser, invoice_id: uuid.UUID) -> InvoiceRow:
-        row = self._invoices.get_invoice(invoice_id, get_order_scope(actor, self._customers, self._partners))
-        if row is None:
+        invoice_row = self._invoices.get_invoice(invoice_id, get_order_scope(actor, self._customers, self._partners))
+        if invoice_row is None:
             # Also when it exists but isn't theirs: 404, not 403.
             raise NotFoundError("INVOICE_NOT_FOUND", "Invoice does not exist")
-        return row
+        return invoice_row

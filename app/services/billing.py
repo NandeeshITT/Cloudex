@@ -62,11 +62,11 @@ class BillingService:
         # ...then take the gap-free number. The counter stays locked until commit,
         # so taking it late keeps other invoices waiting for as short a time as possible.
         period = get_financial_year(now, self._timezone)
-        number = self._counters.take_next_number(DocumentType.INVOICE, period)
+        sequence_number = self._counters.take_next_number(DocumentType.INVOICE, period)
 
         invoice = Invoice(
             id=uuid.uuid4(),
-            number=format_invoice_number(period, number),
+            number=format_invoice_number(period, sequence_number),
             order_id=order.id,
             total_paise=order.total_paise,
             # Copied now, so the invoice never changes if the customer's details do.
@@ -96,7 +96,7 @@ class BillingService:
             )
         self._invoices.add_invoice(invoice)
 
-        previous = order.status
+        previous_status = order.status
         order.status = OrderStatus.PAID
         self._audit.record_action(
             actor_id,
@@ -104,7 +104,7 @@ class BillingService:
             "order",
             order.id,
             {
-                "from": previous,
+                "from": previous_status,
                 "invoice_number": invoice.number,
                 "total_paise": order.total_paise,
                 "commission_paise": invoice.commission.amount_paise if invoice.commission else None,

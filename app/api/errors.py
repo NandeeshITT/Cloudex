@@ -50,17 +50,17 @@ def _handle_app_error(_: Request, error: AppError) -> JSONResponse:
 def _handle_validation_error(_: Request, error: RequestValidationError) -> JSONResponse:
     # Names the field and the problem, but never repeats the value (it may be a
     # password). The first part of "loc" is only "body", "query" or "path".
-    problems = [_describe_validation_problem(item) for item in error.errors()]
+    problems = [_describe_validation_problem(problem) for problem in error.errors()]
     return _build_error_response(
         HTTPStatus.UNPROCESSABLE_ENTITY, "VALIDATION_ERROR", "; ".join(problems)
     )
 
 
-def _describe_validation_problem(item: dict) -> str:
-    if item.get("type") == "json_invalid":
+def _describe_validation_problem(problem: dict) -> str:
+    if problem.get("type") == "json_invalid":
         # Pydantic reports a character position here, which means nothing to a user.
         return "request body: the JSON is not valid"
-    return f"{'.'.join(str(part) for part in item['loc'][1:]) or 'request'}: {item['msg']}"
+    return f"{'.'.join(str(part) for part in problem['loc'][1:]) or 'request'}: {problem['msg']}"
 
 
 def _handle_http_error(_: Request, error: HTTPException) -> JSONResponse:

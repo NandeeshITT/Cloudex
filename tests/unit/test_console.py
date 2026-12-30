@@ -86,9 +86,9 @@ def test_empty_value_is_a_centered_hyphen() -> None:
     assert row == "|    -    |"
 
 
-@pytest.mark.parametrize(("text", "bps"), [("10", 1000), ("7.25", 725), ("8.5%", 850), ("0", 0)])
-def test_parse_percent(text: str, bps: int) -> None:
-    assert parse_percent(text) == bps
+@pytest.mark.parametrize(("text", "basis_points"), [("10", 1000), ("7.25", 725), ("8.5%", 850), ("0", 0)])
+def test_parse_percent(text: str, basis_points: int) -> None:
+    assert parse_percent(text) == basis_points
 
 
 @pytest.mark.parametrize("text", ["abc", "7.255", "-1", "100.01"])
@@ -106,9 +106,9 @@ def test_box_puts_the_title_in_the_border() -> None:
 
 
 def test_box_title_never_touches_the_corner() -> None:
-    top = draw_box("Commands", ["exit"], ASCII).splitlines()[0]
+    top_border = draw_box("Commands", ["exit"], ASCII).splitlines()[0]
 
-    assert top == "+- Commands -+"
+    assert top_border == "+- Commands -+"
 
 
 def build_fake_api(handler) -> ApiClient:
@@ -123,26 +123,26 @@ def get_help_output(role: str | None, topic: str, capsys: pytest.CaptureFixture[
 
 
 def test_logged_out_help_shows_only_login_and_exit(capsys: pytest.CaptureFixture[str]) -> None:
-    out = get_help_output(None, "", capsys)
+    output = get_help_output(None, "", capsys)
 
-    assert "login" in out and "exit" in out
-    assert "product" not in out and "logout" not in out
-    assert "Log in" not in out  # the command name is enough
+    assert "login" in output and "exit" in output
+    assert "product" not in output and "logout" not in output
+    assert "Log in" not in output  # the command name is enough
 
 
 def test_admin_help_lists_groups_in_one_line_each(capsys: pytest.CaptureFixture[str]) -> None:
-    out = get_help_output("ADMIN", "", capsys)
+    output = get_help_output("ADMIN", "", capsys)
 
-    assert "list, add, edit, archive" in out
-    assert "logout, exit" in out
-    assert "help products" in out
+    assert "list, add, edit, archive" in output
+    assert "logout, exit" in output
+    assert "help products" in output
 
 
 def test_customer_sees_only_commands_they_can_use(capsys: pytest.CaptureFixture[str]) -> None:
-    out = get_help_output("CUSTOMER", "products", capsys)
+    output = get_help_output("CUSTOMER", "products", capsys)
 
-    assert "product list" in out
-    assert "--all" not in out and "product add" not in out and "Tip" not in out
+    assert "product list" in output
+    assert "--all" not in output and "product add" not in output and "Tip" not in output
 
 
 @pytest.mark.parametrize("role", [None, "ADMIN", "PARTNER", "CUSTOMER"])
@@ -150,9 +150,9 @@ def test_customer_sees_only_commands_they_can_use(capsys: pytest.CaptureFixture[
 def test_help_never_shows_placeholder_symbols(
     role: str | None, topic: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    out = get_help_output(role, topic, capsys)
+    output = get_help_output(role, topic, capsys)
 
-    assert not any(symbol in out for symbol in "[]<>")
+    assert not any(symbol in output for symbol in "[]<>")
 
 
 def test_wrong_product_command_shows_product_help(capsys: pytest.CaptureFixture[str]) -> None:
@@ -165,10 +165,10 @@ def test_wrong_product_command_shows_product_help(capsys: pytest.CaptureFixture[
 
 
 def test_login_keeps_token_and_sends_it_afterwards() -> None:
-    seen: list[str | None] = []
+    sent_tokens: list[str | None] = []
 
     def handle_request(request: httpx.Request) -> httpx.Response:
-        seen.append(request.headers.get("Authorization"))
+        sent_tokens.append(request.headers.get("Authorization"))
         if request.url.path == "/api/auth/login":
             return httpx.Response(200, json={"token": "abc", "role": "ADMIN"})
         return httpx.Response(200, json=[])
@@ -178,7 +178,7 @@ def test_login_keeps_token_and_sends_it_afterwards() -> None:
     api.get("/api/products")
 
     assert api.role == "ADMIN"
-    assert seen == [None, "Bearer abc"]
+    assert sent_tokens == [None, "Bearer abc"]
 
 
 def test_api_error_shape_becomes_api_error() -> None:
@@ -294,10 +294,10 @@ def test_unarchive_offers_only_archived_products(
     monkeypatch.setattr("builtins.input", lambda _: "1")
     CloudexShell(build_fake_api(handle_request)).onecmd("product unarchive")
 
-    out = capsys.readouterr().out
-    assert "Beta" in out
+    output = capsys.readouterr().out
+    assert "Beta" in output
     assert calls[-1] == ("POST", "/api/products/id-b/unarchive")
-    assert "Unarchived: Beta" in out
+    assert "Unarchived: Beta" in output
 
 
 def test_unarchive_of_an_active_row_says_so(capsys: pytest.CaptureFixture[str]) -> None:

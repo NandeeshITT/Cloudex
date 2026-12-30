@@ -9,19 +9,19 @@ from console.api import ApiClient
 from console.shell import CloudexShell
 
 PRODUCTS = [
-    {"id": f"prod-{n}", "name": f"Product {n:03d}", "price_paise": 100 * n,
+    {"id": f"prod-{number}", "name": f"Product {number:03d}", "price_paise": 100 * number,
      "payment_modes": ["ONLINE"], "is_archived": False}
-    for n in range(1, 121)
+    for number in range(1, 121)
 ]
 PARTNERS = [
-    {"id": f"part-{n}", "full_name": f"Partner {n:03d}", "email": f"p{n}@example.com",
+    {"id": f"part-{number}", "full_name": f"Partner {number:03d}", "email": f"p{number}@example.com",
      "commission_bps": 1000, "customer_count": 0, "address": "1 Street"}
-    for n in range(1, 61)
+    for number in range(1, 61)
 ]
 CUSTOMERS = [
-    {"id": f"cust-{n}", "full_name": f"Customer {n:03d}", "email": f"c{n}@example.com",
+    {"id": f"cust-{number}", "full_name": f"Customer {number:03d}", "email": f"c{number}@example.com",
      "billing_address": "1 Street", "partner_id": None, "partner_name": None}
-    for n in range(1, 61)
+    for number in range(1, 61)
 ]
 ORDER = {"id": "o1", "number": "ORD/000001", "status": "PENDING_APPROVAL", "total_paise": 100}
 
@@ -59,7 +59,7 @@ def build_shell_as(role: str, server: PagingServer) -> CloudexShell:
 def type_in(monkeypatch: pytest.MonkeyPatch, answers: list[str]) -> list[str]:
     asked: list[str] = []
     replies = iter(answers)
-    monkeypatch.setattr("builtins.input", lambda q: asked.append(q) or next(replies))
+    monkeypatch.setattr("builtins.input", lambda question: asked.append(question) or next(replies))
     return asked
 
 
@@ -80,14 +80,14 @@ def test_lists_show_one_page_at_a_time(command: str, first_page_note: str, capsy
     shell = build_shell_as("ADMIN", server)
 
     shell.onecmd(command)
-    first = capsys.readouterr().out
+    first_output = capsys.readouterr().out
     shell.onecmd(f"{command} --page 2")
-    second = capsys.readouterr().out
+    second_output = capsys.readouterr().out
 
     assert server.offsets == [0, 50]
-    assert first_page_note in first
-    assert " 050 " in first and " 051 " not in first
-    assert " 051 " in second and " 050 " not in second
+    assert first_page_note in first_output
+    assert " 050 " in first_output and " 051 " not in first_output
+    assert " 051 " in second_output and " 050 " not in second_output
 
 
 def test_row_numbers_belong_to_the_page_last_shown() -> None:
@@ -142,9 +142,9 @@ def test_order_can_hold_products_from_different_pages(monkeypatch, capsys) -> No
     ]
     assert asked[0] == "  Product number (n: next page): "
     assert "  Product number (n: next page, p: previous page): " in asked
-    out = capsys.readouterr().out
-    assert "Product 051" in out.split("Order summary")[1]
-    assert "product list --page" not in out  # that command can't be typed at this question
+    output = capsys.readouterr().out
+    assert "Product 051" in output.split("Order summary")[1]
+    assert "product list --page" not in output  # that command can't be typed at this question
 
 
 def test_choosing_a_row_can_turn_the_page(monkeypatch) -> None:
@@ -173,7 +173,7 @@ def test_an_empty_last_page_leads_back(monkeypatch, capsys) -> None:
 
     build_shell_as("ADMIN", server).onecmd("product archive")
 
-    out = capsys.readouterr().out
-    assert "No products on page 2." in out
-    assert "This page is empty. Type p for the previous page." in out
+    output = capsys.readouterr().out
+    assert "No products on page 2." in output
+    assert "This page is empty. Type p for the previous page." in output
     assert server.posted == [("/api/products/prod-50/archive", {})]

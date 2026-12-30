@@ -64,12 +64,12 @@ def build_shell_as(role: str, server: FakeServer) -> CloudexShell:
 def type_in(monkeypatch, answers: list[str]) -> list[str]:
     asked: list[str] = []
     replies = iter(answers)
-    monkeypatch.setattr("builtins.input", lambda q: asked.append(q) or next(replies))
+    monkeypatch.setattr("builtins.input", lambda question: asked.append(question) or next(replies))
     return asked
 
 
 def get_calls(server: FakeServer, method: str, path: str) -> list[dict]:
-    return [body for m, p, body in server.sent if (m, p) == (method, path)]
+    return [body for sent_method, sent_path, body in server.sent if (sent_method, sent_path) == (method, path)]
 
 
 # --- order pay ---
@@ -102,15 +102,15 @@ def test_failed_payment_can_be_placed_again_to_pay_later(monkeypatch, capsys) ->
 
     build_shell_as("CUSTOMER", server).onecmd("order pay")
 
-    out = capsys.readouterr().out
-    assert "Payment failed for ORD/000007." in out
+    output = capsys.readouterr().out
+    assert "Payment failed for ORD/000007." in output
     assert asked[-1] == "Place this order again and pay later? (y/n): "
     [new_order] = get_calls(server, "POST", "/api/orders")
     assert new_order["items"] == [{"product_id": "p1", "quantity": 1}]
     assert new_order["payment_mode"] == "ONLINE"
-    assert "Placed ORD/000008 again. It is waiting for payment. Pay it later with: order pay" in out
+    assert "Placed ORD/000008 again. It is waiting for payment. Pay it later with: order pay" in output
     assert len(get_calls(server, "POST", "/api/fake-gateway/pay")) == 1  # no automatic second attempt
-    assert "total changed" not in out
+    assert "total changed" not in output
 
 
 def test_reorder_warns_when_prices_changed(monkeypatch, capsys) -> None:
@@ -211,11 +211,11 @@ def test_invoice_show_prints_the_page(capsys) -> None:
     shell.onecmd("invoices")
     shell.onecmd("invoice show 1")
 
-    out = capsys.readouterr().out
+    output = capsys.readouterr().out
     for text in ["INVOICE", "INV/2627/000001", "ORD/000007", "Billed to", "ravi@example.com",
                  "12 MG Road, Bengaluru", "Sold through", "North Resellers", "Total", "Rs 4,999.00"]:
-        assert text in out, text
-    assert "commission" not in out.lower()
+        assert text in output, text
+    assert "commission" not in output.lower()
 
 
 def test_invoice_list_has_no_status_option(capsys) -> None:
@@ -268,10 +268,10 @@ def test_long_text_wraps_inside_the_page() -> None:
 
 def test_help_has_invoices_for_everyone_and_pay_for_customers(capsys) -> None:
     build_shell_as("CUSTOMER", FakeServer()).onecmd("help")
-    customer = capsys.readouterr().out
+    customer_output = capsys.readouterr().out
     build_shell_as("ADMIN", FakeServer()).onecmd("help orders")
     admin_orders = capsys.readouterr().out
 
-    assert "invoices" in customer and "list, show" in customer
-    assert "pay" in customer
+    assert "invoices" in customer_output and "list, show" in customer_output
+    assert "pay" in customer_output
     assert "order pay" not in admin_orders
